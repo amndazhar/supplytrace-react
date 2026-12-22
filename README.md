@@ -6,14 +6,12 @@
 
 [Getting started](#getting-started) · [Project structure](#project-structure) · [3D order journey](#3d-order-journey) · [API](#api)
 
-<!-- Screenshots: save them in docs/ and uncomment these lines.
-<img src="docs/preview.gif" alt="SupplyTrace: following a purchase order through the 3D warehouse" width="800" />
+<img src="docs/preview.gif" alt="SupplyTrace: a tour of the overview, procurement pipeline, purchase orders, shipments, receiving, inventory, warehouse and performance pages" width="800" />
 
 <br /><br />
 
-<img src="docs/purchase-order.png" alt="Purchase order detail with line-item table" width="49%" />
-<img src="docs/warehouse-table.png" alt="Warehouse table view of orders and storage locations" width="49%" />
--->
+<img src="docs/purchase-order.png" alt="Purchase order detail with line-item table and linked records" width="49%" />
+<img src="docs/warehouse-table.png" alt="Warehouse table view of orders and their stages" width="49%" />
 
 </div>
 
