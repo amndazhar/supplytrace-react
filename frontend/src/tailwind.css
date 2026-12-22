@@ -1,0 +1,31 @@
+/* Tailwind v4 for shadcn/ui components only.
+   - No preflight (base reset): the prototype's styles.css stays exactly as it was.
+   - Utilities are generated only from src/components/ui, so prototype class names such as
+     "hidden" or "grid" elsewhere in the app never pick up Tailwind rules. Add an @source line
+     for any other folder that starts using Tailwind classes. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+
+@source "./components/ui";
+
+/* shadcn colour tokens mapped onto the SupplyTrace prototype palette. Defined directly in
+   @theme (not as :root --muted etc.) because the prototype and the 3D scene already use
+   --muted / --line with different meanings. */
+@theme {
+  --color-background: #ffffff;
+  --color-foreground: #060507;
+  --color-card: #ffffff;
+  --color-card-foreground: #060507;
+  --color-muted: #f6f7f7;
+  --color-muted-foreground: #777d82;
+  --color-border: #e5e7e9;
+  --color-primary: #f74b01;
+  --color-primary-foreground: #ffffff;
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* shadcn expects every border to default to the border token (normally set by its base layer). */
+@layer base {
+  [data-slot^="table"], [data-slot^="table"] * { border-color: var(--color-border); }
+}
