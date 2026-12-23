@@ -1,11 +1,8 @@
-import { POS, PRODUCTS, SUPPLIERS, findPO, findRunByPO, findSupplier, lineTotal, money, poTotals, supplierPOs } from '@shared/data.js';
+import { POS, SUPPLIERS, findPO, findSupplier, money, poTotals, supplierPOs } from '@shared/data.js';
 import { useApp } from '../state/AppState.jsx';
-import { ActivityList, Chevron, DetailHead, EmptyState, Metric, PageHead, TabRow } from '../components/ui.jsx';
+import { Chevron, DetailHead, EmptyState, Metric, PageHead, TabRow } from '../components/ui.jsx';
 import { statusToneClass } from '../lib/metrics.js';
-import { orderJourney } from '../lib/orderJourney.js';
-import TableBlock from '@/components/ui/table-3';
-
-const PRODUCT_CATEGORY = Object.fromEntries(PRODUCTS.map(p => [p.name, p.category]));
+import PODetail from './PODetail.jsx';
 
 const PO_STATUSES = ['All', 'Pending Approval', 'Pending Review', 'Open', 'Partially Received', 'Closed'];
 
@@ -51,67 +48,6 @@ function PoSuppliers() {
   );
 }
 
-function PODetail({ po }) {
-  const { actions } = useApp();
-  const t = poTotals(po);
-  const run = findRunByPO(po.ref);
-  const hasLinks = po.linked && (po.linked.shipment || po.linked.do || po.linked.grn);
-  const journey = orderJourney(po);
-  const supplier = findSupplier(po.supplier);
-  return (
-    <>
-      <DetailHead backLabel="Back to purchase orders" eyebrow="Purchase order" title={po.ref} sub={`${po.supplier} · ${money(t.grand)}`}>
-        <span className={`status ${statusToneClass(po.status === 'Closed' ? 'good' : 'warn')}`}>{po.status}</span>
-      </DetailHead>
-      <section className="metrics" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
-        <Metric label="Order date" value={po.orderDate} valueStyle={{ fontSize: 16 }} />
-        <Metric label="Expected" value={po.expectedDelivery} valueStyle={{ fontSize: 16 }} />
-        <Metric label="Origin" value={po.originType === 'document_import' ? 'Imported' : 'Internal'} valueStyle={{ fontSize: 16 }} />
-      </section>
-      <div className="lower-grid">
-        <section className="pipeline-card">
-          <div className="panel-head"><div><div className="panel-title">Line items</div><div className="panel-sub">{po.items.length} item(s)</div></div></div>
-          <div style={{ padding: '18px 21px 21px' }}>
-            <TableBlock
-              embedded
-              issuerName={po.supplier}
-              issuerSub={supplier ? [supplier.code, supplier.address].filter(Boolean).join(' · ') : 'Supplier'}
-              docRef={po.ref}
-              docMeta={`Ordered ${po.orderDate}, expected ${po.expectedDelivery}`}
-              caption={<>Status <span className="font-medium text-foreground">{po.status}</span>{po.sourcePR ? <> · raised from {po.sourcePR}</> : null}. Amounts in Malaysian Ringgit (RM).</>}
-              lineItems={po.items.map(it => ({ description: it.desc, category: PRODUCT_CATEGORY[it.desc], qty: it.qty, unit: it.unit, unitPrice: it.unitCost }))}
-              taxRate={po.taxRate || 0}
-              charges={po.shipping ? [{ label: 'Shipping', amount: po.shipping }] : []}
-              totalLabel="Grand total"
-              formatAmount={money}
-            />
-          </div>
-          {run && (
-            <>
-              <div className="panel-head" style={{ borderTop: '1px solid var(--line)' }}><div><div className="panel-title">Reconciliation</div></div><span className={`status ${run.status === 'Clear' ? 'good' : 'warn'}`}>{run.status}</span></div>
-              <div style={{ padding: '6px 21px 18px' }}>{run.lines.map((l, i) => <div key={i} style={{ fontSize: 11, padding: '5px 0', color: '#555' }}>{l.desc} — {l.result}</div>)}</div>
-            </>
-          )}
-        </section>
-        <section className="subpanel">
-          {hasLinks && (
-            <>
-              <div className="subpanel-head"><b>Linked records</b></div>
-              <div style={{ padding: '12px 16px', display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {po.linked.shipment && <button className="btn sm" onClick={() => actions.navigateToShipment(po.linked.shipment)}>Shipment {po.linked.shipment}</button>}
-                {po.linked.do && <button className="btn sm" onClick={() => actions.navigateToDO(po.linked.do)}>DO {po.linked.do}</button>}
-                {po.linked.grn && <button className="btn sm" onClick={() => actions.navigateToGRN(po.linked.grn)}>GRN {po.linked.grn}</button>}
-                {journey.inWarehouse && <button className="btn sm primary" onClick={() => actions.navigateToWarehouseJourney(po.ref)}>View in 3D warehouse</button>}
-              </div>
-            </>
-          )}
-          <div className="subpanel-head"><b>Activity</b><span>{po.activity.length}</span></div>
-          <ActivityList activity={po.activity} />
-        </section>
-      </div>
-    </>
-  );
-}
 
 function SupplierDetail({ s }) {
   const { actions } = useApp();

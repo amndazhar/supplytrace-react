@@ -6,6 +6,7 @@ import { findDemoUser } from '../lib/access.js';
 
 const USER_KEY = 'supplytrace_current_user';
 const NAV_KEY = 'supplytrace_complete_nav_state';
+const HISTORY_KEY = 'supplytrace_complete_nav_history';
 
 function readUser() {
   try { return findDemoUser(sessionStorage.getItem(USER_KEY)); } catch (e) { return null; }
@@ -21,13 +22,13 @@ export function AuthProvider({ children }) {
     if (!u) return;
     try {
       sessionStorage.setItem(USER_KEY, u.name);
-      sessionStorage.removeItem(NAV_KEY); // each user starts on their own home page
+      sessionStorage.removeItem(NAV_KEY); sessionStorage.removeItem(HISTORY_KEY); // each user starts on their own home page
     } catch (e) {}
     setUser(u);
   }, []);
 
   const signOut = useCallback(() => {
-    try { sessionStorage.removeItem(USER_KEY); sessionStorage.removeItem(NAV_KEY); } catch (e) {}
+    try { sessionStorage.removeItem(USER_KEY); sessionStorage.removeItem(NAV_KEY); sessionStorage.removeItem(HISTORY_KEY); } catch (e) {}
     setUser(null);
   }, []);
 

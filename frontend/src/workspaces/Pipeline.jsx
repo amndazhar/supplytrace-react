@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   BUDGETS, EXCEPTIONS, POS, PRS, REPLENISHMENT, SHIPMENTS, SUPPLIERS,
-  findPR, findProduct, money, pipelineOverview, poTotals, prTotal, receivingQueue, supplierExceptions, supplierPipeline,
+  findDO, findGRN, findPR, findProduct, findShipment, money, pipelineOverview, poSource, poTotals, prTotal, receivingQueue, supplierExceptions, supplierPipeline,
 } from '@shared/data.js';
 import { useApp } from '../state/AppState.jsx';
-import { DetailHead, DrawerHead, EmptyState, Metric, PageHead } from '../components/ui.jsx';
-import { newPRRef, statusToneClass } from '../lib/metrics.js';
+import { DrawerHead, EmptyState, Metric, PageHead } from '../components/ui.jsx';
+import { newPRRef } from '../lib/metrics.js';
 import PipelineScene from './PipelineScene.jsx';
+import PRDetail from './PRDetail.jsx';
 
 const STAGE_META = {
   budget_request: { label: 'Budget request' },
@@ -49,27 +50,340 @@ function PipelineMetrics({ scope }) {
   );
 }
 
+// Status → pill colour for the records table.
+function recordTone(status = '') {
+  const s = status.toLowerCase();
+  if (/approved|received|closed|stored|complete|delivered/.test(s)) return 'good';
+  if (/reject|cancel|blocked|overdue|exception/.test(s)) return 'bad';
+  if (/draft/.test(s)) return '';
+  return 'warn';
+}
+// Where each PO came from — makes "only approved budgets become POs" visible, and flags anything that isn't.
+const SOURCE_KIND_LABEL = {
+  approved_pr: 'Approved budget request', import: 'Supplier document import', direct: 'Direct PO (exception)',
+  unapproved_pr: 'Request not approved', missing: 'No approved request',
+};
+const SOURCE_ICON = { approved_pr: '✓', import: '⇩', direct: '!', unapproved_pr: '✕', missing: '✕' };
+function SourceCell({ po }) {
+  const { actions } = useApp();
+  const s = poSource(po);
+  const label = s.kind === 'approved_pr'
+    ? <button className="link-btn" onClick={e => { e.stopPropagation(); actions.navigateToPR(s.pr.ref); }} title="Open the approved budget request">{s.label}</button>
+    : s.label;
+  return (
+    <span className="po-source" title={s.detail || undefined}>
+      <span className={`src-ico ${s.tone}`} aria-hidden="true">{SOURCE_ICON[s.kind]}</span>
+      <span><span className="src-main">{label}</span><small>{s.kind === 'approved_pr' ? 'Approved budget' : s.kind === 'import' ? (s.detail || 'Imported') : s.kind === 'direct' ? 'Reason + exception approval' : s.detail}</small></span>
+    </span>
+  );
+}
+
+const StatusPill = ({ value }) => value ? <span className={`status ${recordTone(value)}`}>{value}</span> : '—';
+
+// Sort keys: numbers as-is, dates ("Nov 13, 2026 (6 days)") by timestamp, everything else by text.
+function sortKey(col, row) {
+  const v = col.value(row);
+  if (v == null || v === '') return null;
+  if (col.type === 'number') return Number(v);
+  if (col.type === 'date') { const t = Date.parse(String(v).replace(/\s*\(.*\)$/, '')); return isNaN(t) ? null : t; }
+  return String(v).toLowerCase();
+}
+
+/**
+ * Records table with a search box, per-table dropdown filters and click-to-sort headers.
+ * columns: { label, value(row), render(row), type?: 'text'|'number'|'date', right? }
+ * filters: { label, value(row) } — options are built from the values in the rows.
+ */
+function RecordsTable({ columns, rows, onOpen, rowKey, filters = [], defaultSort, searchPlaceholder = 'Search records' }) {
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState({});
+  const [sort, setSort] = useState(defaultSort || { label: null, dir: 'asc' });
+
+  const options = filters.map(f => [...new Set(rows.map(f.value).filter(Boolean))].sort());
+  const q = query.trim().toLowerCase();
+  let shown = rows.filter(r =>
+    filters.every(f => !picked[f.label] || f.value(r) === picked[f.label]) &&
+    (!q || columns.some(c => String(c.value(r) ?? '').toLowerCase().includes(q))));
+  const sortCol = columns.find(c => c.label === sort.label);
+  if (sortCol) {
+    shown = shown.slice().sort((a, b) => {
+      const x = sortKey(sortCol, a), y = sortKey(sortCol, b);
+      if (x === y) return 0;
+      if (x === null) return 1; // blanks always last
+      if (y === null) return -1;
+      return (x < y ? -1 : 1) * (sort.dir === 'asc' ? 1 : -1);
+    });
+  }
+  const toggleSort = (label) => setSort(s => s.label !== label ? { label, dir: 'asc' } : s.dir === 'asc' ? { label, dir: 'desc' } : { label: null, dir: 'asc' });
+  const active = q || Object.values(picked).some(Boolean) || sort.label !== (defaultSort?.label ?? null);
+  const reset = () => { setQuery(''); setPicked({}); setSort(defaultSort || { label: null, dir: 'asc' }); };
+
+  return (
+    <>
+      <div className="records-toolbar">
+        <input type="search" className="records-search" placeholder={searchPlaceholder} value={query} onChange={e => setQuery(e.target.value)} aria-label="Search records" />
+        {filters.map((f, i) => (
+          <select key={f.label} value={picked[f.label] || ''} onChange={e => setPicked(p => ({ ...p, [f.label]: e.target.value }))} aria-label={`Filter by ${f.label}`} className={picked[f.label] ? 'on' : ''}>
+            <option value="">All {f.plural || f.label.toLowerCase() + 's'}</option>
+            {options[i].map(o => <option key={o} value={o}>{o}</option>)}
+          </select>
+        ))}
+        <span className="records-count">Showing {shown.length} of {rows.length}</span>
+        {active && <button className="btn sm" onClick={reset}>Clear</button>}
+      </div>
+      <div className="table-scroll stage-records">
+        <table className="data-table">
+          <thead>
+            <tr>
+              {columns.map(c => {
+                const on = sort.label === c.label;
+                return (
+                  <th key={c.label} style={c.right ? { textAlign: 'right' } : undefined} aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                    <button type="button" className={`sort-btn${on ? ' on' : ''}`} onClick={() => toggleSort(c.label)} title={`Sort by ${c.label.toLowerCase()}`}>
+                      {c.label}<span className="sort-ind" aria-hidden="true">{on ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'}</span>
+                    </button>
+                  </th>
+                );
+              })}
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map(r => (
+              <tr key={rowKey(r)} className="clickable" onClick={() => onOpen(r)}>
+                {columns.map(c => <td key={c.label} style={c.right ? { textAlign: 'right', whiteSpace: 'nowrap' } : undefined}>{c.render ? c.render(r) : (c.value(r) || '—')}</td>)}
+                <td style={{ textAlign: 'right', color: '#aaa' }}>›</td>
+              </tr>
+            ))}
+            {!shown.length && <tr><td colSpan={columns.length + 1} className="records-empty">No records match these filters. <button className="link-btn" onClick={reset}>Clear filters</button></td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+const PR_COLUMNS = [
+  { label: 'Request', value: p => p.ref, render: p => <b>{p.ref}</b> },
+  { label: 'Requester', value: p => p.requester },
+  { label: 'Department', value: p => p.dept },
+  { label: 'Supplier', value: p => p.supplier },
+  { label: 'Required by', value: p => p.requiredBy, type: 'date' },
+  { label: 'Amount', value: p => prTotal(p), type: 'number', right: true, render: p => <b>{money(prTotal(p))}</b> },
+  { label: 'Status', value: p => p.status, render: p => <StatusPill value={p.status} /> },
+  { label: 'Purchase order', value: p => p.convertedToPO, render: p => p.convertedToPO ? <PoLink ref_={p.convertedToPO} /> : <span style={{ color: '#aaa' }}>{PO_PENDING_TEXT[p.status] || 'Not eligible'}</span> },
+];
+const PO_PENDING_TEXT = {
+  'Approved': 'To be raised', 'Pending Approval': 'After approval', 'Draft': 'Not submitted',
+  'Rejected': 'No PO — rejected', 'Returned for Revision': 'Resubmit first',
+};
+// Only approved requests become POs — link straight to it.
+function PoLink({ ref_ }) {
+  const { actions } = useApp();
+  return <button className="link-btn" onClick={e => { e.stopPropagation(); actions.navigateToPO(ref_); }}>{ref_}</button>;
+}
+const PR_FILTERS = [
+  { label: 'Status', plural: 'statuses', value: p => p.status },
+  { label: 'Department', value: p => p.dept },
+  { label: 'Requester', value: p => p.requester },
+];
+
+/* ---- Stage-specific record tables (shipping → shipment, DO → delivery order, receiving/storage → GRN) ---- */
+
+const PoRefCell = ({ po }) => {
+  const { actions } = useApp();
+  return <button className="link-btn" onClick={e => { e.stopPropagation(); actions.navigateToPO(po.ref); }} title="Open the purchase order">{po.ref}</button>;
+};
+const supplierFilter = { label: 'Supplier', value: r => r.po.supplier };
+
+function ShippingRecords({ pos }) {
+  const { actions } = useApp();
+  const rows = pos.map(x => ({ po: x.po, shp: x.po.linked?.shipment ? findShipment(x.po.linked.shipment) : null }));
+  return (
+    <RecordsTable
+      rows={rows} rowKey={r => r.po.ref}
+      onOpen={r => (r.shp ? actions.navigateToShipment(r.shp.ref) : actions.navigateToPO(r.po.ref))}
+      searchPlaceholder="Search shipment, PO, supplier or tracking…"
+      filters={[supplierFilter, { label: 'Status', plural: 'statuses', value: r => r.shp?.status }]}
+      columns={[
+        { label: 'Shipment', value: r => r.shp?.ref, render: r => <b>{r.shp?.ref || '—'}</b> },
+        { label: 'Purchase order', value: r => r.po.ref, render: r => <PoRefCell po={r.po} /> },
+        { label: 'Supplier', value: r => r.po.supplier },
+        { label: 'Tracking', value: r => r.shp?.tracking },
+        { label: 'ETA', value: r => r.shp?.date },
+        { label: 'Status', value: r => r.shp?.status, render: r => <StatusPill value={r.shp?.status} /> },
+      ]}
+    />
+  );
+}
+
+function DeliveryOrderRecords({ pos }) {
+  const { actions } = useApp();
+  const rows = pos.map(x => ({ po: x.po, d: x.po.linked?.do ? findDO(x.po.linked.do) : null }));
+  return (
+    <RecordsTable
+      rows={rows} rowKey={r => r.po.ref}
+      onOpen={r => (r.d ? actions.navigateToDO(r.d.ref) : actions.navigateToPO(r.po.ref))}
+      searchPlaceholder="Search delivery order, PO or supplier…"
+      filters={[supplierFilter, { label: 'Verification', plural: 'verification states', value: r => r.d?.verification }]}
+      columns={[
+        { label: 'Delivery order', value: r => r.d?.ref, render: r => <b>{r.d?.ref || '—'}</b> },
+        { label: 'Purchase order', value: r => r.po.ref, render: r => <PoRefCell po={r.po} /> },
+        { label: 'Supplier', value: r => r.po.supplier },
+        { label: 'Lines matched', value: r => r.d?.summary ? r.d.summary.matched / r.d.summary.total : null, type: 'number', right: true,
+          render: r => r.d?.summary ? `${r.d.summary.matched} / ${r.d.summary.total}` : '—' },
+        { label: 'Date', value: r => r.d?.date, type: 'date' },
+        { label: 'Verification', value: r => r.d?.verification, render: r => <StatusPill value={r.d?.verification} /> },
+      ]}
+    />
+  );
+}
+
+function ReceivingRecords({ pos }) {
+  const { actions } = useApp();
+  // Received → the GRN; verified but not yet received → the delivery order waiting for a receiving session.
+  const rows = pos.map(x => {
+    const g = x.po.linked?.grn ? findGRN(x.po.linked.grn) : null;
+    const d = x.po.linked?.do ? findDO(x.po.linked.do) : null;
+    return { po: x.po, g, d, sub: x.sub, kind: g ? 'GRN' : 'Delivery order' };
+  });
+  return (
+    <RecordsTable
+      rows={rows} rowKey={r => r.po.ref}
+      onOpen={r => (r.g ? actions.navigateToGRN(r.g.ref) : r.d ? actions.navigateToDO(r.d.ref) : actions.navigateToPO(r.po.ref))}
+      searchPlaceholder="Search GRN, PO or supplier…"
+      filters={[supplierFilter, { label: 'Record', plural: 'record types', value: r => r.kind }]}
+      columns={[
+        { label: 'Record', value: r => r.g?.ref || r.d?.ref, render: r => <><b>{r.g?.ref || r.d?.ref || '—'}</b><small className="rec-kind">{r.g ? 'Goods received note' : 'Awaiting receiving'}</small></> },
+        { label: 'Purchase order', value: r => r.po.ref, render: r => <PoRefCell po={r.po} /> },
+        { label: 'Supplier', value: r => r.po.supplier },
+        { label: 'Received', value: r => r.g?.date, render: r => r.g?.date || '—' },
+        { label: 'Unresolved', value: r => r.g?.totals.unresolved ?? null, type: 'number', right: true, render: r => r.g ? (r.g.totals.unresolved ? <b className="neg">{r.g.totals.unresolved}</b> : '0') : '—' },
+        { label: 'Status', value: r => r.sub, render: r => <span className="rec-sub">{r.sub || (r.g ? r.g.status : 'Awaiting a receiving session')}</span> },
+      ]}
+    />
+  );
+}
+
+const GrnLink = ({ g }) => {
+  const { actions } = useApp();
+  return <button className="link-btn" onClick={e => { e.stopPropagation(); actions.navigateToGRN(g.ref); }} title="Open the goods received note">{g.ref}</button>;
+};
+
+// GRN movement times omit the year ("Nov 4, 2:30 PM") — borrow it from the GRN date.
+const withYear = (time, grnDate) => {
+  const year = (grnDate || '').match(/\b(20\d\d)\b/)?.[1];
+  return year && !/\b20\d\d\b/.test(time) ? time.replace(/^(\w+ \d+),/, `$1, ${year},`) : time;
+};
+
+/** Storage answers "what is stored, where, how much": one row per item put away (or received but not yet binned). */
+function storageRows(pos) {
+  const rows = [];
+  pos.forEach(x => {
+    const g = x.po.linked?.grn ? findGRN(x.po.linked.grn) : null;
+    if (!g) return;
+    const putaways = g.movements.filter(m => m.type === 'Putaway');
+    g.lines.forEach(line => {
+      const moves = putaways.filter(m => m.product === line.name);
+      const base = { po: x.po, g, name: line.name, sku: line.sku, unit: line.unit, product: line.sku ? findProduct(line.sku) : null };
+      if (!moves.length) {
+        if (line.accepted > 0) rows.push({ ...base, qty: line.accepted, bin: null, time: g.date, note: line.note });
+        return;
+      }
+      moves.forEach(m => rows.push({ ...base, qty: parseFloat(m.qty) || line.accepted, bin: m.to, time: withYear(m.time, g.date) }));
+    });
+  });
+  return rows;
+}
+
+function StorageRecords({ pos }) {
+  const { actions } = useApp();
+  const rows = storageRows(pos);
+  return (
+    <RecordsTable
+      rows={rows} rowKey={r => `${r.g.ref}|${r.name}|${r.bin}`}
+      // Catalogued items open the product (stock level, bins, movements); uncatalogued ones open the GRN that explains why.
+      onOpen={r => (r.product ? actions.navigateToProduct(r.sku) : actions.navigateToGRN(r.g.ref))}
+      defaultSort={{ label: 'Put away', dir: 'desc' }}
+      searchPlaceholder="Search product, bin, GRN or PO…"
+      filters={[supplierFilter, { label: 'Location', plural: 'locations', value: r => (r.bin ? 'In a bin' : 'No bin assigned') }]}
+      columns={[
+        { label: 'Product', value: r => r.name, render: r => <><b>{r.name}</b><small className="rec-kind">{r.sku || 'Not catalogued'}</small></> },
+        { label: 'Quantity', value: r => r.qty, type: 'number', right: true, render: r => <b>{Number(r.qty).toLocaleString('en-MY')} {r.unit}</b> },
+        { label: 'Stored in', value: r => r.bin || 'No bin assigned', render: r => (r.bin ? r.bin : <span className="status warn" title={r.note || ''}>No bin assigned</span>) },
+        { label: 'Put away', value: r => r.time, type: 'date', render: r => (r.bin ? r.time : <span className="rec-sub">Received {r.time}</span>) },
+        { label: 'From', value: r => `${r.g.ref} ${r.po.ref} ${r.po.supplier}`, render: r => <><span className="rec-from"><GrnLink g={r.g} /> · <PoRefCell po={r.po} /></span><small className="rec-kind">{r.po.supplier}</small></> },
+      ]}
+    />
+  );
+}
+
 function StageRecords({ stageKey, scope }) {
   const { actions } = useApp();
   const d = currentPipelineData(scope);
   const stage = d.stages.find(s => s.key === stageKey) || { pos: [] };
+  const scopedPRs = scope === 'all' ? PRS : PRS.filter(p => p.supplier === scope);
   if (stageKey === 'budget_request') {
-    const prs = scope === 'all' ? PRS : PRS.filter(p => p.supplier === scope);
-    const list = prs.slice(-8).reverse();
+    const list = scopedPRs.slice();
     if (!list.length) return <EmptyState>No requisitions yet.</EmptyState>;
-    return list.map(p => <div key={p.ref} className="timeline-item" style={{ cursor: 'pointer' }} onClick={() => actions.navigateToPR(p.ref)}><b>{p.ref} · {p.requester}</b><p>{p.dept} · {money(prTotal(p))} · {p.status}</p></div>);
+    return <RecordsTable columns={PR_COLUMNS} filters={PR_FILTERS} rows={list} defaultSort={{ label: 'Request', dir: 'desc' }} rowKey={p => p.ref} onOpen={p => actions.navigateToPR(p.ref)} searchPlaceholder="Search request, requester, supplier…" />;
   }
   if (stageKey === 'budget_approval') {
-    const prs = (scope === 'all' ? PRS : PRS.filter(p => p.supplier === scope)).filter(p => p.status === 'Pending Approval');
+    const prs = scopedPRs.filter(p => p.status === 'Pending Approval');
     if (!prs.length) return <EmptyState>Nothing pending approval.</EmptyState>;
-    return prs.map(p => <div key={p.ref} className="timeline-item" style={{ cursor: 'pointer' }} onClick={() => actions.navigateToPR(p.ref)}><b>{p.ref} · {p.requester}</b><p>Awaiting approval · {money(prTotal(p))}</p></div>);
+    // Everything here is pending, so filter by who/where instead of status; most urgent first.
+    return <RecordsTable columns={PR_COLUMNS} filters={PR_FILTERS.slice(1)} rows={prs} rowKey={p => p.ref} onOpen={p => actions.navigateToPR(p.ref)} defaultSort={{ label: 'Required by', dir: 'asc' }} searchPlaceholder="Search pending requests…" />;
   }
   if (stageKey === 'replenishment') {
     if (!REPLENISHMENT.length) return <EmptyState>No replenishment recommendations.</EmptyState>;
-    return REPLENISHMENT.map(r => <div key={r.sku} className="timeline-item" style={{ cursor: 'pointer' }} onClick={() => actions.navigateToProduct(r.sku)}><b>{findProduct(r.sku).name}</b><p>{r.projectedStockout} · suggest {r.suggestedQty} {findProduct(r.sku).unit}</p></div>);
+    return (
+      <RecordsTable
+        rows={REPLENISHMENT} rowKey={r => r.sku} onOpen={r => actions.navigateToProduct(r.sku)}
+        searchPlaceholder="Search product or SKU…"
+        defaultSort={{ label: 'Projected stockout', dir: 'asc' }}
+        filters={[
+          { label: 'Category', plural: 'categories', value: r => findProduct(r.sku).category },
+          { label: 'Status', plural: 'statuses', value: r => r.status },
+        ]}
+        columns={[
+          { label: 'Product', value: r => findProduct(r.sku).name, render: r => <b>{findProduct(r.sku).name}</b> },
+          { label: 'SKU', value: r => r.sku },
+          { label: 'Category', value: r => findProduct(r.sku).category },
+          { label: 'Projected stockout', value: r => r.projectedStockout, type: 'date' },
+          { label: 'Order by', value: r => r.suggestedDate, type: 'date' },
+          { label: 'Suggested qty', value: r => r.suggestedQty, type: 'number', right: true, render: r => <b>{Number(r.suggestedQty).toLocaleString('en-MY')} {findProduct(r.sku).unit}</b> },
+          { label: 'Status', value: r => r.status, render: r => <StatusPill value={r.status} /> },
+        ]}
+      />
+    );
   }
-  if (!stage.pos || stage.pos.length === 0) return <EmptyState>No purchase orders currently in this stage.</EmptyState>;
-  return stage.pos.map(x => <div key={x.po.ref} className="timeline-item" style={{ cursor: 'pointer' }} onClick={() => actions.navigateToPO(x.po.ref)}><b>{x.po.ref} · {x.po.supplier}</b><p>{money(poTotals(x.po).grand)} {x.sub ? '· ' + x.sub : ''}</p></div>);
+  if (!stage.pos || stage.pos.length === 0) return <EmptyState>No records currently in this stage.</EmptyState>;
+  // Each stage opens its own record: shipment, delivery order or GRN — not the PO.
+  if (stageKey === 'shipping') return <ShippingRecords pos={stage.pos} />;
+  if (stageKey === 'delivery_order') return <DeliveryOrderRecords pos={stage.pos} />;
+  if (stageKey === 'receiving') return <ReceivingRecords pos={stage.pos} />;
+  if (stageKey === 'storage') return <StorageRecords pos={stage.pos} />;
+  const hasDetail = stage.pos.some(x => x.sub);
+  return (
+    <RecordsTable
+      rows={stage.pos} rowKey={x => x.po.ref} onOpen={x => actions.navigateToPO(x.po.ref)}
+      searchPlaceholder="Search PO, supplier or source request…"
+      filters={[
+        { label: 'Source', plural: 'sources', value: x => SOURCE_KIND_LABEL[poSource(x.po).kind] },
+        { label: 'Supplier', value: x => x.po.supplier },
+        { label: 'PO status', plural: 'PO statuses', value: x => x.po.status },
+        ...(hasDetail ? [{ label: 'Detail', plural: 'details', value: x => x.sub }] : []),
+      ]}
+      columns={[
+        { label: 'Purchase order', value: x => x.po.ref, render: x => <b>{x.po.ref}</b> },
+        { label: 'Supplier', value: x => x.po.supplier },
+        { label: 'Source', value: x => poSource(x.po).label, render: x => <SourceCell po={x.po} /> },
+        ...(hasDetail ? [{ label: 'Detail', value: x => x.sub }] : []),
+        { label: 'Value', value: x => poTotals(x.po).grand, type: 'number', right: true, render: x => <b>{money(poTotals(x.po).grand)}</b> },
+        { label: 'PO status', value: x => x.po.status, render: x => <StatusPill value={x.po.status} /> },
+      ]}
+    />
+  );
 }
 
 function NewPrDrawer() {
@@ -109,37 +423,38 @@ function PipelineMain() {
   const [selected, setSelected] = useState(openStage || 'purchase_order');
   const [detailOpen, setDetailOpen] = useState(!!openStage);
   const [tooltipFromSelect, setTooltipFromSelect] = useState(!!openStage);
-  const [viewMode, setViewMode] = useState('flow');
-  const [header, setHeader] = useState({ title: titleFor(scope), sub: subFor(scope) });
-  const [supplierHeading, setSupplierHeading] = useState('Supplier activity');
-  const lowerGridRef = useRef(null);
+  const header = { title: titleFor(scope), sub: subFor(scope) };
 
-  useEffect(() => { if (openStage) actions.update({ pipelineOpenStage: null }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Keep the open stage in nav state so Back from a record (PR / PO / product) reopens the same stage.
+  useEffect(() => {
+    const want = detailOpen ? selected : null;
+    if ((nav.pipelineOpenStage || null) !== want) actions.update({ pipelineOpenStage: want });
+  }, [detailOpen, selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const data = currentPipelineData(scope);
   const overview = pipelineOverview();
   const stageOf = k => data.stages.find(s => s.key === k) || { count: 0 };
   const sel = stageOf(selected);
+  // Storage is counted in items stored, not deliveries, so the header matches its table.
+  const storage = selected === 'storage' ? (() => {
+    const rows = storageRows((data.stages.find(s => s.key === 'storage') || { pos: [] }).pos || []);
+    return { rows, noBin: rows.filter(r => !r.bin).length };
+  })() : null;
   const tooltip = tooltipFromSelect
     ? { title: (STAGE_META[selected] || { label: selected }).label, sub: `${sel.count} record${sel.count === 1 ? '' : 's'}` }
     : { title: 'Purchase orders', sub: `${stageOf('purchase_order').count} active records` };
 
-  const selectStage = (k) => { setSelected(k); setTooltipFromSelect(true); setDetailOpen(true); };
+  const detailRef = useRef(null);
+  const selectStage = (k) => { setSelected(k); setTooltipFromSelect(true); setDetailOpen(true); setScrollToDetail(n => n + 1); };
+  // After a stage is picked, bring its details into view without hiding the illustration.
+  const [scrollToDetail, setScrollToDetail] = useState(openStage ? 1 : 0);
+  useEffect(() => {
+    if (scrollToDetail && detailRef.current) detailRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [scrollToDetail]);
   const setScope = (name) => {
     actions.update({ pipelineScope: name });
-    setHeader({ title: titleFor(name), sub: subFor(name) });
     setSelected('purchase_order'); setTooltipFromSelect(false); setDetailOpen(false);
-  };
-  const setView = (mode) => {
-    setViewMode(mode);
-    if (mode === 'suppliers') {
-      setHeader({ title: 'Supplier activity overview', sub: 'Select a supplier below to focus the pipeline on its orders and deliveries' });
-      setSupplierHeading('Select a supplier');
-      lowerGridRef.current && lowerGridRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    } else {
-      setHeader({ title: titleFor(scope), sub: 'Aggregated activity across all suppliers · Select a stage to inspect records' });
-      setSupplierHeading('Supplier activity');
-    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const meta = STAGE_META[selected] || { label: selected };
@@ -160,38 +475,47 @@ function PipelineMain() {
       <section className="pipeline-card">
         <div className="panel-head">
           <div><div className="panel-title" id="pipelineTitle">{header.title}</div><div className="panel-sub" id="pipelineSubtitle">{header.sub}</div></div>
-          <div className="view-switch">
-            <button className={viewMode === 'flow' ? 'selected' : ''} onClick={() => setView('flow')}>Pipeline</button>
-            <button className={viewMode === 'suppliers' ? 'selected' : ''} onClick={() => setView('suppliers')}>Supplier view</button>
-          </div>
         </div>
-        <div className="scene-wrap" id="sceneView" style={{ display: detailOpen ? 'none' : 'block' }}>
-          <PipelineScene data={data} selected={selected} onSelect={selectStage} tooltip={tooltip} />
+        <div className="scene-wrap" id="sceneView">
+          <PipelineScene data={data} selected={detailOpen ? selected : null} onSelect={selectStage} tooltip={tooltip} />
         </div>
-        <div className="detail-view" id="detailView" style={{ display: detailOpen ? 'block' : 'none' }}>
-          {detailOpen && (
-            <>
-              <div className="detail-top">
-                <div className="hdr-row">
-                  <button className="hdr-back" onClick={() => setDetailOpen(false)} aria-label="Back to pipeline" title="Back to pipeline">‹</button>
-                  <div><h3 id="detailTitle">{meta.label}</h3><p id="detailDesc">Records currently in this stage</p></div>
-                </div>
-                <span className={`status ${sel.count > 0 ? 'warn' : 'good'}`}>{sel.count} record{sel.count === 1 ? '' : 's'}</span>
+      </section>
+      {/* Stage details open below the illustration (not in place of it), so both can be compared. */}
+      {detailOpen && (
+        <section className="pipeline-card stage-details" ref={detailRef} aria-live="polite">
+          <div className="detail-view" id="detailView" style={{ display: 'block' }}>
+            <div className="detail-top">
+              <div><h3 id="detailTitle">{meta.label}</h3><p id="detailDesc">Records currently in this stage{scope === 'all' ? '' : ` · ${scope}`} · select another stage above to compare</p></div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                {storage
+                  ? <span className="status good">{storage.rows.length} item{storage.rows.length === 1 ? '' : 's'} stored</span>
+                  : <span className={`status ${sel.count > 0 ? 'warn' : 'good'}`}>{sel.count} record{sel.count === 1 ? '' : 's'}</span>}
+                <button className="hdr-back" onClick={() => setDetailOpen(false)} aria-label="Close stage details" title="Close details">✕</button>
               </div>
+            </div>
+            {storage ? (
+              <div className="record-grid">
+                <div className="record-box"><small>Items stored</small><b id="detailCount">{storage.rows.length}</b></div>
+                <div className="record-box"><small>From deliveries</small><b>{sel.count}</b></div>
+                <div className="record-box"><small>No bin assigned</small><b className={storage.noBin ? 'neg' : ''}>{storage.noBin}</b></div>
+              </div>
+            ) : (
               <div className="record-grid">
                 <div className="record-box"><small>Records in this stage</small><b id="detailCount">{sel.count}</b></div>
                 <div className="record-box"><small>Scope</small><b>{scope === 'all' ? 'All suppliers' : scope}</b></div>
                 <div className="record-box"><small>Updated</small><b>Live data</b></div>
               </div>
-              <div style={{ fontSize: 11, fontWeight: 750, marginBottom: 8 }}>Records</div>
-              <div className="record-timeline"><StageRecords stageKey={selected} scope={scope} /></div>
-            </>
-          )}
-        </div>
-      </section>
-      <div className="lower-grid" id="lowerGrid" ref={lowerGridRef} style={{ display: detailOpen ? 'none' : 'grid' }}>
+            )}
+            <div style={{ fontSize: 11, fontWeight: 750, marginBottom: 8 }}>Records</div>
+            {/* keyed so search/filter/sort reset when switching stage or supplier */}
+            <StageRecords key={`${selected}|${scope}`} stageKey={selected} scope={scope} />
+          </div>
+        </section>
+      )}
+      {/* Supplier activity + attention only show on the summary view; stage details replace them. */}
+      {!detailOpen && <div className="lower-grid" id="lowerGrid">
         <section className="subpanel">
-          <div className="subpanel-head"><b id="supplierHeading">{supplierHeading}</b><span>Click a supplier to explore its pipeline →</span></div>
+          <div className="subpanel-head"><b id="supplierHeading">Supplier activity</b><span>Click a supplier to explore its pipeline →</span></div>
           <div className="supplier-list" id="supplierList">
             {SUPPLIERS.map(s => {
               const sp = supplierPipeline(s.name);
@@ -215,40 +539,7 @@ function PipelineMain() {
             ))}
           </div>
         </section>
-      </div>
-    </>
-  );
-}
-
-function PRDetail({ pr }) {
-  const { actions } = useApp();
-  return (
-    <>
-      <DetailHead backLabel="Back to pipeline" eyebrow="Budget request" title={pr.ref} sub={`${pr.requester} · ${pr.dept}`}>
-        <span className={`status ${statusToneClass(pr.status === 'Pending Approval' ? 'warn' : 'good')}`}>{pr.status}</span>
-      </DetailHead>
-      <section className="metrics" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
-        <Metric label="Required by" value={pr.requiredBy} valueStyle={{ fontSize: 16 }} />
-        <Metric label="Estimated total" value={money(prTotal(pr))} />
-        <Metric label="Submitted" value={pr.submittedAt || 'Draft'} valueStyle={{ fontSize: 16 }} />
-      </section>
-      <div className="lower-grid">
-        <section className="pipeline-card">
-          <div className="panel-head"><div><div className="panel-title">Justification</div></div></div>
-          <div style={{ padding: '18px 21px' }}>
-            <p style={{ fontSize: 12, color: '#555', lineHeight: 1.6, margin: 0 }}>{pr.justification}</p>
-            {pr.convertedToPO && <button className="btn sm" style={{ marginTop: 14 }} onClick={() => actions.navigateToPO(pr.convertedToPO)}>View {pr.convertedToPO}</button>}
-          </div>
-        </section>
-        <section className="subpanel">
-          <div className="subpanel-head"><b>Approval history</b><span>{pr.approvals.length}</span></div>
-          <div className="attention">
-            {pr.approvals.length
-              ? pr.approvals.map((a, i) => <div key={i} className="issue" style={{ cursor: 'default' }}><div className="issue-icon">✓</div><div><b>{a.decision} by {a.approver}</b><p>{a.decisionAt} — {a.comments}</p></div></div>)
-              : <EmptyState>No decisions recorded yet.</EmptyState>}
-          </div>
-        </section>
-      </div>
+      </div>}
     </>
   );
 }

@@ -2,6 +2,7 @@ import { EXCEPTIONS, GRNS, RECONCILIATION_RUNS, findException, findGRN, money, p
 import { useApp } from '../state/AppState.jsx';
 import { Chevron, DetailHead, EmptyState, Metric, PageHead, TabRow } from '../components/ui.jsx';
 import { statusToneClass } from '../lib/metrics.js';
+import GRNDetail from './GRNDetail.jsx';
 
 const exceptionTone = e => e.severity === 'Critical' ? 'bad' : e.status === 'Resolved' ? 'good' : 'warn';
 
@@ -92,48 +93,6 @@ function ExceptionsView() {
           </div>
         ))}
       </section>
-    </>
-  );
-}
-
-function GRNDetail({ g }) {
-  const { actions } = useApp();
-  return (
-    <>
-      <DetailHead backLabel="Back to receiving" eyebrow="Goods received note" title={g.ref} sub={`${g.supplier} · ${g.po} · ${g.date}`}>
-        <span className={`status ${statusToneClass(g.totals.unresolved > 0 ? 'warn' : 'good')}`}>{g.status}</span>
-      </DetailHead>
-      <section className="metrics" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
-        <Metric label="Accepted" value={g.totals.accepted} />
-        <Metric label="Damaged" value={g.totals.damaged} />
-        <Metric label="Unresolved" value={g.totals.unresolved} valueClass="orange" />
-      </section>
-      <div className="lower-grid">
-        <section className="pipeline-card">
-          <div className="panel-head"><div><div className="panel-title">Lines</div><div className="panel-sub">{g.lines.length} line(s)</div></div></div>
-          <div style={{ padding: '6px 21px 18px' }}>
-            {g.lines.map((l, i) => (
-              <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '9px 0', borderBottom: '1px solid #f0f0f0', fontSize: 12 }}>
-                <span>{l.name}</span><span className={`status ${l.status === 'Matched' ? 'good' : 'warn'}`}>{l.status}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-        <section className="subpanel">
-          {g.exceptionRef && (
-            <>
-              <div className="subpanel-head"><b>Exception</b></div>
-              <div style={{ padding: '14px 16px' }}><button className="btn sm" onClick={() => actions.navigateToException(g.exceptionRef)}>View {g.exceptionRef}</button></div>
-            </>
-          )}
-          <div className="subpanel-head"><b>Stock movements</b><span>{g.movements.length}</span></div>
-          <div style={{ padding: '6px 16px 16px' }}>
-            {g.movements.length === 0
-              ? <EmptyState>No movements posted yet.</EmptyState>
-              : g.movements.map((m, i) => <div key={i} style={{ fontSize: 11, padding: '6px 0', color: '#555', borderBottom: '1px solid #f5f5f5' }}>{m.product} → {m.to} <span style={{ color: '#999' }}>({m.type})</span></div>)}
-          </div>
-        </section>
-      </div>
     </>
   );
 }

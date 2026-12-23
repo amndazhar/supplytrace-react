@@ -158,6 +158,88 @@ const PRS = [
       { t: 'Oct 3, 2026, 8:00 AM', e: 'Converted to PO-2026-00505' },
     ],
   },
+  // Source requests for POs that previously had no traceable approved budget request.
+  {
+    ref: 'PR-2026-00140', requester: 'Jide Okafor', dept: 'Warehouse Ops',
+    justification: 'Assorted fasteners kits for racking maintenance under the Meridian framework order.',
+    requiredBy: 'Oct 24, 2026', supplier: 'Meridian Hardware Supply',
+    items: [{ desc: 'Assorted Fasteners Kit', qty: 1200, unit: 'kit', unitCost: 1.85 }],
+    status: 'Approved', submittedAt: 'Oct 9, 2026, 9:30 AM', convertedToPO: 'PO-2026-00290',
+    approvals: [{ approver: 'David Kim', role: 'Manager / Supervisor — Warehouse Ops', decision: 'Approved', decisionAt: 'Oct 14, 2026, 4:00 PM', comments: 'Within quarterly allocation.' }],
+    attachments: [],
+    activity: [
+      { t: 'Oct 9, 2026, 9:25 AM', e: 'PR-2026-00140 created by Jide Okafor' },
+      { t: 'Oct 9, 2026, 9:30 AM', e: 'Submitted for approval' },
+      { t: 'Oct 14, 2026, 4:00 PM', e: 'Approved by David Kim — budget reserved' },
+      { t: 'Oct 15, 2026, 9:00 AM', e: 'Converted to PO-2026-00290' },
+    ],
+  },
+  {
+    ref: 'PR-2026-00188', requester: 'Jide Okafor', dept: 'Warehouse Ops',
+    justification: 'Shrink wrap and packaging tape for outbound packing — delivered in two shipments.',
+    requiredBy: 'Nov 4, 2026', supplier: 'Coastal Packaging Ltd.',
+    items: [
+      { desc: 'Shrink Wrap Rolls', qty: 800, unit: 'roll', unitCost: 3.80 },
+      { desc: 'Packaging Tape (Clear)', qty: 300, unit: 'roll', unitCost: 2.10 },
+    ],
+    status: 'Approved', submittedAt: 'Oct 23, 2026, 2:00 PM', convertedToPO: 'PO-2026-00371',
+    approvals: [{ approver: 'David Kim', role: 'Manager / Supervisor — Warehouse Ops', decision: 'Approved', decisionAt: 'Oct 28, 2026, 10:30 AM', comments: 'Approved — split delivery accepted.' }],
+    attachments: [{ name: 'CP-Q-0771_quotation.pdf' }],
+    activity: [
+      { t: 'Oct 23, 2026, 1:55 PM', e: 'PR-2026-00188 created by Jide Okafor' },
+      { t: 'Oct 23, 2026, 2:00 PM', e: 'Submitted for approval' },
+      { t: 'Oct 28, 2026, 10:30 AM', e: 'Approved by David Kim — budget reserved' },
+      { t: 'Oct 29, 2026, 10:00 AM', e: 'Converted to PO-2026-00371' },
+    ],
+  },
+  {
+    ref: 'PR-2026-00244', requester: 'Tunde Bello', dept: 'Facilities',
+    justification: 'LED high-bay fixtures to replace failing lighting in aisles C–D.',
+    requiredBy: 'Nov 7, 2026', supplier: 'Brightline Electrical Supply',
+    items: [{ desc: 'LED High-Bay Fixtures', qty: 20, unit: 'unit', unitCost: 64.00 }],
+    status: 'Approved', submittedAt: 'Oct 27, 2026, 11:00 AM', convertedToPO: 'PO-2026-00500',
+    approvals: [{ approver: 'David Kim', role: 'Manager / Supervisor — Facilities', decision: 'Approved', decisionAt: 'Nov 2, 2026, 3:30 PM', comments: 'Safety-related — approved.' }],
+    attachments: [{ name: 'BR-Q-3302_quotation.pdf' }],
+    activity: [
+      { t: 'Oct 27, 2026, 10:55 AM', e: 'PR-2026-00244 created by Tunde Bello' },
+      { t: 'Oct 27, 2026, 11:00 AM', e: 'Submitted for approval' },
+      { t: 'Nov 2, 2026, 3:30 PM', e: 'Approved by David Kim — budget reserved' },
+      { t: 'Nov 3, 2026, 9:00 AM', e: 'Converted to PO-2026-00500' },
+    ],
+  },
+  {
+    ref: 'PR-2026-00252', requester: 'Priya Shah', dept: 'Procurement',
+    justification: 'Hex nut and spring washer assortments for the Q4 assembly line restock.',
+    requiredBy: 'Nov 11, 2026', supplier: 'Vantage Fasteners Inc.',
+    items: [
+      { desc: 'Hex Nuts Assortment', qty: 1500, unit: 'box', unitCost: 1.10 },
+      { desc: 'Spring Washers Assortment', qty: 900, unit: 'box', unitCost: 0.95 },
+    ],
+    status: 'Approved', submittedAt: 'Nov 2, 2026, 9:00 AM', convertedToPO: 'PO-2026-00398',
+    approvals: [{ approver: 'David Kim', role: 'Manager / Supervisor — Procurement', decision: 'Approved', decisionAt: 'Nov 5, 2026, 5:00 PM', comments: 'Approved against Q4 procurement allocation.' }],
+    attachments: [],
+    activity: [
+      { t: 'Nov 2, 2026, 8:55 AM', e: 'PR-2026-00252 created by Priya Shah' },
+      { t: 'Nov 2, 2026, 9:00 AM', e: 'Submitted for approval' },
+      { t: 'Nov 5, 2026, 5:00 PM', e: 'Approved by David Kim — budget reserved' },
+      { t: 'Nov 6, 2026, 9:40 AM', e: 'Converted to PO-2026-00398' },
+    ],
+  },
+  {
+    ref: 'PR-2026-00258', requester: 'Priya Shah', dept: 'Procurement',
+    justification: 'Carriage bolt assortment replenishment — below reorder point.',
+    requiredBy: 'Nov 12, 2026', supplier: 'Vantage Fasteners Inc.',
+    items: [{ desc: 'Carriage Bolts Assortment', qty: 1200, unit: 'box', unitCost: 1.35 }],
+    status: 'Approved', submittedAt: 'Nov 3, 2026, 10:00 AM', convertedToPO: 'PO-2026-00510',
+    approvals: [{ approver: 'David Kim', role: 'Manager / Supervisor — Procurement', decision: 'Approved', decisionAt: 'Nov 4, 2026, 4:30 PM', comments: 'Approved against Q4 procurement allocation.' }],
+    attachments: [],
+    activity: [
+      { t: 'Nov 3, 2026, 9:55 AM', e: 'PR-2026-00258 created by Priya Shah' },
+      { t: 'Nov 3, 2026, 10:00 AM', e: 'Submitted for approval' },
+      { t: 'Nov 4, 2026, 4:30 PM', e: 'Approved by David Kim — budget reserved' },
+      { t: 'Nov 5, 2026, 10:00 AM', e: 'Converted to PO-2026-00510' },
+    ],
+  },
 ];
 
 const POS = [
@@ -196,7 +278,10 @@ const POS = [
   },
   {
     ref: 'PO-2026-00410', supplier: 'Brightline Electrical Supply', originType: 'internal', sourcePR: null,
+    // The one permitted direct PO (PRD: emergency purchases need a reason + exception approval).
+    directPurchase: 'Emergency',
     directPurchaseReason: 'Emergency replacement — WiFi access-point power supply failure risking warehouse scanner downtime.',
+    exceptionApproval: { approver: 'David Kim', role: 'Manager / Supervisor', decisionAt: 'Nov 5, 2026, 8:15 AM' },
     status: 'Open', currency: 'MYR',
     orderDate: 'Nov 5, 2026', expectedDelivery: 'Nov 8, 2026',
     items: [
@@ -206,7 +291,8 @@ const POS = [
     shipping: 40, taxRate: 0,
     linked: { shipment: 'SHP-2026-0405', do: 'DO-2026-01180' },
     activity: [
-      { t: 'Nov 5, 2026, 8:00 AM', e: 'Created under direct-purchase (emergency) policy by Priya Shah' },
+      { t: 'Nov 5, 2026, 8:00 AM', e: 'Created under direct-purchase (emergency) policy by Priya Shah — reason recorded' },
+      { t: 'Nov 5, 2026, 8:15 AM', e: 'Exception approval granted by David Kim (Manager / Supervisor)' },
       { t: 'Nov 5, 2026, 8:20 AM', e: 'Approved and issued' },
     ],
   },
@@ -227,7 +313,7 @@ const POS = [
     ],
   },
   {
-    ref: 'PO-2026-00398', supplier: 'Vantage Fasteners Inc.', originType: 'internal', sourcePR: null,
+    ref: 'PO-2026-00398', supplier: 'Vantage Fasteners Inc.', originType: 'internal', sourcePR: 'PR-2026-00252',
     status: 'Open', currency: 'MYR',
     orderDate: 'Nov 6, 2026', expectedDelivery: 'Nov 11, 2026',
     items: [
@@ -237,7 +323,8 @@ const POS = [
     shipping: 25, taxRate: 0,
     linked: { shipment: 'SHP-2026-0410' },
     activity: [
-      { t: 'Nov 6, 2026, 9:40 AM', e: 'Created and issued directly under category policy' },
+      { t: 'Nov 6, 2026, 9:40 AM', e: 'Created from PR-2026-00252' },
+      { t: 'Nov 6, 2026, 10:00 AM', e: 'Approved and issued' },
     ],
   },
   {
@@ -294,15 +381,14 @@ const POS = [
     ],
   },
   {
-    ref: 'PO-2026-00500', supplier: 'Brightline Electrical Supply', originType: 'internal', sourcePR: null,
-    directPurchaseReason: 'Scheduled electrical consumables replenishment under category policy.',
+    ref: 'PO-2026-00500', supplier: 'Brightline Electrical Supply', originType: 'internal', sourcePR: 'PR-2026-00244',
     status: 'Open', currency: 'MYR',
     orderDate: 'Nov 3, 2026', expectedDelivery: 'Nov 7, 2026',
     items: [{ desc: 'LED High-Bay Fixtures', qty: 20, unit: 'unit', unitCost: 64.00 }],
     shipping: 30, taxRate: 0,
     linked: { shipment: 'SHP-2026-0420', do: 'DO-2026-01215' },
     activity: [
-      { t: 'Nov 3, 2026, 9:00 AM', e: 'Created under direct-purchase policy by Priya Shah' },
+      { t: 'Nov 3, 2026, 9:00 AM', e: 'Created from PR-2026-00244' },
       { t: 'Nov 3, 2026, 9:20 AM', e: 'Approved and issued' },
       { t: 'Nov 7, 2026, 2:00 PM', e: 'Delivery order DO-2026-01215 verified' },
     ],
@@ -322,21 +408,37 @@ const POS = [
     ],
   },
   {
-    ref: 'PO-2026-00510', supplier: 'Vantage Fasteners Inc.', originType: 'internal', sourcePR: null,
-    directPurchaseReason: 'Scheduled fastener assortment replenishment under category policy.',
+    ref: 'PO-2026-00510', supplier: 'Vantage Fasteners Inc.', originType: 'internal', sourcePR: 'PR-2026-00258',
     status: 'Open', currency: 'MYR',
     orderDate: 'Nov 5, 2026', expectedDelivery: 'Nov 12, 2026',
     items: [{ desc: 'Carriage Bolts Assortment', qty: 1200, unit: 'box', unitCost: 1.35 }],
     shipping: 20, taxRate: 0,
     linked: { shipment: 'SHP-2026-0430' },
     activity: [
-      { t: 'Nov 5, 2026, 10:00 AM', e: 'Created and issued directly under category policy' },
+      { t: 'Nov 5, 2026, 10:00 AM', e: 'Created from PR-2026-00258' },
+      { t: 'Nov 5, 2026, 10:20 AM', e: 'Approved and issued' },
     ],
   },
 ];
 
 function findPR(ref){ return PRS.find(p => p.ref === ref); }
 function findPO(ref){ return POS.find(p => p.ref === ref); }
+// Where a PO came from, for traceability (PRD: retain origin; direct POs need a reason + exception approval).
+//   kind: 'approved_pr' | 'import' | 'direct' | 'unapproved_pr' | 'missing'
+function poSource(po){
+  if (po.originType === 'document_import' || po.originType === 'external_integration') {
+    return { kind: 'import', label: 'Supplier document import', detail: po.sourceDocument || null, tone: 'info' };
+  }
+  if (po.sourcePR) {
+    const pr = findPR(po.sourcePR);
+    if (pr && pr.status === 'Approved') return { kind: 'approved_pr', label: pr.ref, detail: 'Approved budget request', tone: 'good', pr };
+    return { kind: pr ? 'unapproved_pr' : 'missing', label: po.sourcePR, detail: pr ? `Request is ${pr.status}` : 'Request not found', tone: 'bad', pr: pr || null };
+  }
+  if (po.directPurchaseReason && po.exceptionApproval) {
+    return { kind: 'direct', label: `Direct PO — ${po.directPurchase || 'exception'}`, detail: po.directPurchaseReason, tone: 'warn' };
+  }
+  return { kind: 'missing', label: 'No approved request', detail: 'No budget request or exception approval recorded', tone: 'bad' };
+}
 function poTotals(po){
   const subtotal = sumItems(po.items);
   const tax = subtotal * (po.taxRate || 0);
@@ -734,7 +836,8 @@ const PRODUCTS = [
   {
     sku: 'IN-00077', name: '18AWG Hookup Wire — Black', category: 'Electrical', unit: 'm', status: 'Active',
     barcode: '8809-MH-HW18B', mappings: [{ supplier: 'Meridian Hardware Supply', supplierSku: 'MH-HW18B' }],
-    reserved: 300, inbound: 0, reorderPoint: 1200, safetyStock: 400, avgDailyDemand: 130, leadTimeDays: 14,
+    // reorderPoint = avgDailyDemand × leadTimeDays + safetyStock = 130 × 7 + 290 = 1,200
+    reserved: 300, inbound: 0, reorderPoint: 1200, safetyStock: 290, avgDailyDemand: 130, leadTimeDays: 7,
     locations: [{ loc: 'WH1-C-01', qty: 950 }],
     movements: [
       { type: 'Putaway', qty: 950, from: 'Receiving Dock', to: 'WH1-C-01', ref: 'GRN-2026-00412', refHref: 'grn-detail.html?ref=GRN-2026-00412', actor: 'Jide Okafor', time: 'Nov 7, 2026, 11:55 AM' },
@@ -776,6 +879,34 @@ const PRODUCTS = [
     movements: [],
     issues: [],
     relatedPOs: ['PO-2026-00415'], relatedPRs: [],
+  },
+  // Stored from earlier, fully received orders (GRN-00411, GRN-00405). Reorder point = demand × supplier lead time + safety stock.
+  {
+    sku: 'IN-00118', name: 'Shrink Wrap Rolls', category: 'Packaging', unit: 'roll', status: 'Active',
+    barcode: '8809-CP-SWROLL', mappings: [{ supplier: 'Coastal Packaging Ltd.', supplierSku: 'CP-SW-ROLL' }],
+    reserved: 0, inbound: 0, reorderPoint: 150, safetyStock: 40, avgDailyDemand: 10, leadTimeDays: 11,
+    locations: [{ loc: 'WH1-B-05', qty: 500 }],
+    movements: [{ type: 'Putaway', qty: 500, from: 'Receiving Dock', to: 'WH1-B-05', ref: 'GRN-2026-00411', refHref: 'grn-detail.html?ref=GRN-2026-00411', actor: 'Jide Okafor', time: 'Nov 4, 2026, 2:30 PM' }],
+    issues: [],
+    relatedPOs: ['PO-2026-00371'], relatedPRs: ['PR-2026-00188'],
+  },
+  {
+    sku: 'IN-00142', name: 'Packaging Tape (Clear)', category: 'Packaging', unit: 'roll', status: 'Active',
+    barcode: '8809-CP-TAPE', mappings: [{ supplier: 'Coastal Packaging Ltd.', supplierSku: 'CP-PKG-TAPE' }],
+    reserved: 0, inbound: 0, reorderPoint: 120, safetyStock: 32, avgDailyDemand: 8, leadTimeDays: 11,
+    locations: [{ loc: 'WH1-B-06', qty: 300 }],
+    movements: [{ type: 'Putaway', qty: 300, from: 'Receiving Dock', to: 'WH1-B-06', ref: 'GRN-2026-00411', refHref: 'grn-detail.html?ref=GRN-2026-00411', actor: 'Jide Okafor', time: 'Nov 4, 2026, 2:32 PM' }],
+    issues: [],
+    relatedPOs: ['PO-2026-00371'], relatedPRs: ['PR-2026-00188'],
+  },
+  {
+    sku: 'IN-00050', name: 'Assorted Fasteners Kit', category: 'Fasteners', unit: 'kit', status: 'Active',
+    barcode: '8809-MH-AFK01', mappings: [{ supplier: 'Meridian Hardware Supply', supplierSku: 'MH-AFK-01' }],
+    reserved: 0, inbound: 0, reorderPoint: 300, safetyStock: 90, avgDailyDemand: 30, leadTimeDays: 7,
+    locations: [{ loc: 'WH1-A-10', qty: 1200 }],
+    movements: [{ type: 'Putaway', qty: 1200, from: 'Receiving Dock', to: 'WH1-A-10', ref: 'GRN-2026-00405', refHref: 'grn-detail.html?ref=GRN-2026-00405', actor: 'Sam Tetteh', time: 'Oct 24, 2026, 10:20 AM' }],
+    issues: [],
+    relatedPOs: ['PO-2026-00290'], relatedPRs: ['PR-2026-00140'],
   },
 ];
 function findProduct(sku){ return PRODUCTS.find(p => p.sku === sku); }
@@ -962,10 +1093,10 @@ function runFinancialExposure(run){
 const REPLENISHMENT = [
   {
     sku: 'IN-00077', status: 'Recommendation Ready',
-    demandWindow: 'Last 30 days', projectedStockout: 'Nov 13, 2026 (6 days)',
-    suggestedQty: 1400, suggestedDate: 'Nov 9, 2026', estimatedUnitCost: 0.95,
+    demandWindow: 'Last 30 days', projectedStockout: 'Nov 12, 2026 (5 days)',
+    suggestedQty: 1400, suggestedDate: 'Nov 7, 2026', estimatedUnitCost: 0.95,
     confidence: 'High — based on 30 days of consistent consumption.',
-    explanation: 'Available stock (650 m) is below the reorder point (1,200 m = 130 m/day average demand × 14-day lead time + 400 m safety stock). Projected stockout in 6 days at current usage.',
+    explanation: 'Available stock (650 m) is below the reorder point (1,200 m = 130 m/day average demand × 7-day supplier lead time + 290 m safety stock). At current usage it runs out in about 5 days — before a new order could arrive — so order today.',
   },
 ];
 function findReplenishment(sku){ return REPLENISHMENT.find(r => r.sku === sku); }
@@ -1077,6 +1208,8 @@ function tasksForRole(code, userName){
 // Classifies one PO's current position among the 8 pipeline stages, from its own real
 // linked records — never a separate, independently-maintained status field.
 function poStage(po){
+  // A closed PO has finished its journey — never count it as still being received.
+  if (po.status === 'Closed') return { key: 'storage', tone: 'good', sub: 'Completed — PO closed' };
   if (!po.linked || !po.linked.shipment) {
     return { key: 'purchase_order', tone: po.status.includes('Pending') ? 'warn' : 'good' };
   }
@@ -1106,6 +1239,22 @@ function poStage(po){
     : { key: 'receiving', tone: 'good', sub: 'Received — not yet assigned a catalogued warehouse location' };
 }
 
+// Approval outcomes: only approved requests go on to a purchase order; rejected or returned ones must be resubmitted.
+function prDecisions(list){
+  return {
+    approved: list.filter(p => p.status === 'Approved').length,
+    rejected: list.filter(p => p.status === 'Rejected').length,
+    returned: list.filter(p => p.status === 'Returned for Revision').length,
+  };
+}
+
+// How many open POs entered the pipeline by each route (drives the illustration's entry labels).
+function poSourceCounts(pos){
+  const open = pos.filter(p => p.status !== 'Closed');
+  const by = k => open.filter(p => poSource(p).kind === k).length;
+  return { fromPR: by('approved_pr'), imported: by('import'), direct: by('direct'), untraced: by('missing') + by('unapproved_pr') };
+}
+
 const PIPELINE_STAGE_LABELS = {
   budget_request: 'Budget Request', budget_approval: 'Budget Approval', purchase_order: 'Purchase Order',
   shipping: 'Shipping', delivery_order: 'Delivery Order', receiving: 'Receiving', storage: 'Storage', replenishment: 'Replenishment',
@@ -1119,10 +1268,12 @@ function bucketPOsByStage(pos){
 
 function pipelineOverview(){
   const budgetApproval = PRS.filter(p => p.status === 'Pending Approval');
+  const decided = prDecisions(PRS);
   const b = bucketPOsByStage(POS);
+  const sources = poSourceCounts(POS);
   const stages = [
     { key: 'budget_request', label: PIPELINE_STAGE_LABELS.budget_request, count: PRS.length, tone: 'neutral', pos: [] },
-    { key: 'budget_approval', label: PIPELINE_STAGE_LABELS.budget_approval, count: budgetApproval.length, tone: budgetApproval.length > 0 ? 'warn' : 'good', pos: [] },
+    { key: 'budget_approval', label: PIPELINE_STAGE_LABELS.budget_approval, count: budgetApproval.length, tone: budgetApproval.length > 0 ? 'warn' : 'good', pos: [], ...decided },
     { key: 'purchase_order', label: PIPELINE_STAGE_LABELS.purchase_order, count: b.purchase_order.length, tone: b.purchase_order.some(x => x.tone === 'warn') ? 'warn' : 'good', pos: b.purchase_order },
     { key: 'shipping', label: PIPELINE_STAGE_LABELS.shipping, count: b.shipping.length, tone: b.shipping.some(x => x.tone === 'bad') ? 'bad' : 'info', pos: b.shipping },
     { key: 'delivery_order', label: PIPELINE_STAGE_LABELS.delivery_order, count: b.delivery_order.length, tone: b.delivery_order.some(x => x.tone === 'bad') ? 'bad' : 'warn', pos: b.delivery_order },
@@ -1137,17 +1288,18 @@ function pipelineOverview(){
   GRNS.filter(g => g.totals.unresolved > 0).forEach(g => attention.push({ type: 'GRN Exception', label: `${g.ref} — ${g.supplier}`, sub: `${g.totals.unresolved} unresolved`, href: `grn-detail.html?ref=${g.ref}`, tone: 'bad' }));
   REPLENISHMENT.forEach(r => attention.push({ type: 'Replenishment', label: `${findProduct(r.sku).name} — reorder recommended`, sub: r.projectedStockout, href: `product-detail.html?sku=${r.sku}`, tone: 'bad' }));
 
-  return { stages, attention, totalPOValue: POS.filter(p => p.status !== 'Closed').reduce((s, p) => s + poTotals(p).grand, 0) };
+  return { stages, sources, attention, totalPOValue: POS.filter(p => p.status !== 'Closed').reduce((s, p) => s + poTotals(p).grand, 0) };
 }
 
 function supplierPipeline(name){
   const pos = supplierPOs(name);
   const prs = PRS.filter(p => p.supplier === name);
   const budgetApproval = prs.filter(p => p.status === 'Pending Approval');
+  const decided = prDecisions(prs);
   const b = bucketPOsByStage(pos);
   const stages = [
     { key: 'budget_request', label: PIPELINE_STAGE_LABELS.budget_request, count: prs.length, tone: 'neutral', pos: [] },
-    { key: 'budget_approval', label: PIPELINE_STAGE_LABELS.budget_approval, count: budgetApproval.length, tone: budgetApproval.length > 0 ? 'warn' : 'good', pos: [] },
+    { key: 'budget_approval', label: PIPELINE_STAGE_LABELS.budget_approval, count: budgetApproval.length, tone: budgetApproval.length > 0 ? 'warn' : 'good', pos: [], ...decided },
     { key: 'purchase_order', label: PIPELINE_STAGE_LABELS.purchase_order, count: b.purchase_order.length, tone: b.purchase_order.some(x => x.tone === 'warn') ? 'warn' : 'good', pos: b.purchase_order },
     { key: 'shipping', label: PIPELINE_STAGE_LABELS.shipping, count: b.shipping.length, tone: b.shipping.some(x => x.tone === 'bad') ? 'bad' : 'info', pos: b.shipping },
     { key: 'delivery_order', label: PIPELINE_STAGE_LABELS.delivery_order, count: b.delivery_order.length, tone: b.delivery_order.some(x => x.tone === 'bad') ? 'bad' : 'warn', pos: b.delivery_order },
@@ -1155,7 +1307,7 @@ function supplierPipeline(name){
     { key: 'storage', label: PIPELINE_STAGE_LABELS.storage, count: b.storage.length, tone: 'good', pos: b.storage },
     { key: 'replenishment', label: PIPELINE_STAGE_LABELS.replenishment, count: REPLENISHMENT.filter(r => { const p = findProduct(r.sku); return p && p.mappings.some(m => m.supplier === name); }).length, tone: 'warn', pos: [] },
   ];
-  return { stages, totalValue: pos.reduce((s, po) => s + poTotals(po).grand, 0), poCount: pos.length };
+  return { stages, sources: poSourceCounts(pos), totalValue: pos.reduce((s, po) => s + poTotals(po).grand, 0), poCount: pos.length };
 }
 
 
@@ -1169,5 +1321,5 @@ export {
   ROLES, USERS, APPROVAL_RULES, SUPPLIERS, findSupplier, supplierPOs, supplierProducts, supplierExceptions,
   EXCEPTIONS, findException, RECONCILIATION_RUNS, findRun, findRunByPO, runExceptionCount, runFinancialExposure,
   REPLENISHMENT, findReplenishment, tasksForRole,
-  poStage, PIPELINE_STAGE_LABELS, bucketPOsByStage, pipelineOverview, supplierPipeline,
+  poStage, PIPELINE_STAGE_LABELS, bucketPOsByStage, pipelineOverview, supplierPipeline, poSource, poSourceCounts,
 };

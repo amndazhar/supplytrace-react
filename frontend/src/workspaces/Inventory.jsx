@@ -1,23 +1,7 @@
-import { PRODUCTS, PRS, REPLENISHMENT, findProduct, findReplenishment, productAvailable, productOnHand } from '@shared/data.js';
+import { PRODUCTS, REPLENISHMENT, findProduct, money, productAvailable, productOnHand } from '@shared/data.js';
 import { useApp } from '../state/AppState.jsx';
-import { Chevron, DetailHead, EmptyState, Metric, PageHead, TabRow } from '../components/ui.jsx';
-import { newPRRef } from '../lib/metrics.js';
-
-function useCreateDraftPR() {
-  const { nav, actions } = useApp();
-  return (sku) => {
-    const p = findProduct(sku);
-    const r = findReplenishment(sku);
-    const ref = newPRRef();
-    PRS.push({
-      ref, requester: 'Amanda M.', dept: 'Warehouse Ops', justification: `Replenishment recommendation for ${p.name}.`, requiredBy: r ? r.suggestedDate : 'TBD', supplier: null,
-      items: [{ desc: p.name, qty: r ? r.suggestedQty : 1, unit: p.unit, unitCost: r ? r.estimatedUnitCost : 0 }], status: 'Pending Approval', submittedAt: 'Just now',
-      approvals: [], attachments: [], activity: [{ t: 'Just now', e: `${ref} created from replenishment recommendation` }],
-    });
-    actions.showToast(`${ref} created as draft`);
-    if (nav.workspace === 'inventory') actions.rerender();
-  };
-}
+import { Chevron, EmptyState, PageHead, TabRow } from '../components/ui.jsx';
+import ProductDetail, { replenishmentPR, useRaiseReplenishmentPR } from './ProductDetail.jsx';
 
 function StockOverview() {
   const { actions } = useApp();
@@ -60,74 +44,26 @@ function StockIssues() {
 }
 
 function Replenishment() {
-  const createDraftPR = useCreateDraftPR();
+  const { actions } = useApp();
+  const raise = useRaiseReplenishmentPR();
   if (REPLENISHMENT.length === 0) return <EmptyState>No replenishment recommendations right now.</EmptyState>;
   return (
     <section className="subpanel">
       {REPLENISHMENT.map(r => {
         const p = findProduct(r.sku);
+        const pr = replenishmentPR(r.sku);
         return (
-          <div key={r.sku} style={{ padding: 16, borderBottom: '1px solid #f0f0f0' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><b style={{ fontSize: 12 }}>{p.name}</b><span className="status warn">{r.status}</span></div>
-            <p style={{ fontSize: 11, color: '#888', margin: '6px 0' }}>{r.explanation}</p>
-            <div style={{ fontSize: 11, color: '#555' }}>Suggested: <b>{r.suggestedQty} {p.unit}</b> by {r.suggestedDate} · {r.confidence}</div>
-            <button className="btn sm primary" style={{ marginTop: 8 }} onClick={() => createDraftPR(r.sku)}>Create draft PR</button>
+          <div key={r.sku} className="list-row" onClick={() => actions.navigateToProduct(r.sku)}>
+            <div><div className="row-title">{p.name}</div><div className="row-sub">Runs out {r.projectedStockout} · order by {r.suggestedDate}</div></div>
+            <div className="row-sub hide-mobile">{Number(r.suggestedQty).toLocaleString('en-MY')} {p.unit} · {money(r.suggestedQty * r.estimatedUnitCost)}</div>
+            {pr
+              ? <span className="status info">{pr.ref} raised</span>
+              : <button className="btn sm primary" onClick={e => { e.stopPropagation(); raise(r.sku); }}>Raise budget request</button>}
+            <Chevron />
           </div>
         );
       })}
     </section>
-  );
-}
-
-function ProductDetail({ p }) {
-  const createDraftPR = useCreateDraftPR();
-  const rep = findReplenishment(p.sku);
-  const onHand = productOnHand(p), available = productAvailable(p);
-  return (
-    <>
-      <DetailHead backLabel="Back to inventory" eyebrow={p.category} title={p.name} sub={p.sku} />
-      <section className="metrics" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
-        <Metric label="On hand" value={<>{onHand} <span style={{ fontSize: 13, fontWeight: 500 }}>{p.unit}</span></>} />
-        <Metric label="Available" value={<>{available} <span style={{ fontSize: 13, fontWeight: 500 }}>{p.unit}</span></>} />
-        <Metric label="Reorder point" value={p.reorderPoint} />
-      </section>
-      <div className="lower-grid">
-        <section className="pipeline-card">
-          <div className="panel-head"><div><div className="panel-title">By location</div></div></div>
-          <div style={{ padding: '6px 21px 18px' }}>
-            {p.locations.length === 0
-              ? <EmptyState>No warehouse location assigned yet.</EmptyState>
-              : p.locations.map((l, i) => <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '9px 0', borderBottom: '1px solid #f0f0f0' }}><span>{l.loc}{l.quarantined ? ' (quarantined)' : ''}</span><b>{l.qty} {p.unit}</b></div>)}
-          </div>
-          <div className="panel-head" style={{ borderTop: '1px solid var(--line)' }}><div><div className="panel-title">Recent movements</div></div></div>
-          <div style={{ padding: '16px 21px' }}>
-            {p.movements.length === 0
-              ? <EmptyState>No movements recorded.</EmptyState>
-              : <div className="record-timeline">{p.movements.slice(-5).reverse().map((m, i) => <div key={i} className="timeline-item"><b>{m.type} · {m.qty}</b><p>{m.from} → {m.to} · {m.time}</p></div>)}</div>}
-          </div>
-        </section>
-        <section className="subpanel">
-          {rep && (
-            <>
-              <div className="subpanel-head"><b>Replenishment</b></div>
-              <div style={{ padding: '14px 16px' }}><p style={{ fontSize: 11, color: '#555', margin: '0 0 12px' }}>{rep.explanation}</p><button className="btn sm primary" onClick={() => createDraftPR(p.sku)}>Create draft PR</button></div>
-            </>
-          )}
-          {p.issues.length > 0 && (
-            <>
-              <div className="subpanel-head"><b>Issues &amp; returns</b><span>{p.issues.length}</span></div>
-              <div style={{ padding: '6px 16px 16px' }}>{p.issues.map((i, idx) => <div key={idx} style={{ fontSize: 11, padding: '6px 0', color: '#555', borderBottom: '1px solid #f5f5f5' }}>{i.ref} — {i.qty} {i.unit} to {i.recipient} ({i.status})</div>)}</div>
-            </>
-          )}
-          {!rep && p.issues.length === 0 && (
-            <>
-              <div className="subpanel-head"><b>Status</b></div>
-              <EmptyState>No open replenishment or issues.</EmptyState>
-            </>
-          )}
-        </section>
-      </div>
-    </>
   );
 }
 

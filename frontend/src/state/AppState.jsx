@@ -9,8 +9,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 const NAV_STORAGE_KEY = 'supplytrace_complete_nav_state';
 
+const HISTORY_STORAGE_KEY = 'supplytrace_complete_nav_history';
+
 const SNAPSHOT_KEYS = [
-  'workspace', 'pipelinePRDetailRef',
+  'workspace', 'pipelinePRDetailRef', 'pipelineScope', 'pipelineOpenStage',
   'poTab', 'poFilter', 'poDetailRef', 'poSupplierDetailName',
   'shipTab', 'shipDetailRef', 'doDetailRef', 'doVerifyRef', 'doVerifyLines',
   'recvTab', 'grnDetailRef', 'exceptionDetailRef',
@@ -28,9 +30,10 @@ const INITIAL_NAV = {
   invTab: 'stock', productDetailRef: null,
   whView: '3d', whTrackPO: null, // Warehouse page: '3d' order journey or 'table'
   settingsTab: 'users',
-  // Session-only state (not part of the Back/refresh snapshot, same as the prototype)
+  // Pipeline: supplier focus + which stage's details are open (kept so Back returns to the same view)
   pipelineScope: 'all',
   pipelineOpenStage: null,
+  // Session-only state (not part of the Back/refresh snapshot, same as the prototype)
   perfTab: 'suppliers',
   renderKey: 0,
 };
@@ -45,6 +48,7 @@ function applySnapshot(nav, s) {
   SNAPSHOT_KEYS.forEach(k => {
     if (k === 'settingsTab') { if (s.settingsTab) next.settingsTab = s.settingsTab; return; }
     if (k === 'whView') { next.whView = s.whView === 'table' ? 'table' : '3d'; return; }
+    if (k === 'pipelineScope') { next.pipelineScope = s.pipelineScope || 'all'; return; }
     next[k] = s[k] === undefined ? null : s[k];
   });
   return next;
@@ -55,6 +59,29 @@ function loadPersisted() {
     return raw ? JSON.parse(raw) : null;
   } catch (e) { return null; }
 }
+// The Back stack is persisted too, so a refresh (or dev hot-reload) doesn't strand Back on the Overview.
+function loadHistory() {
+  try {
+    const raw = sessionStorage.getItem(HISTORY_STORAGE_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list : [];
+  } catch (e) { return []; }
+}
+function saveHistory(list) {
+  try { sessionStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(list.slice(-30))); } catch (e) {}
+}
+// Where Back goes when there is no history: the list/landing view of the current page, not the Overview.
+const PARENT_OF_DETAIL = {
+  pipeline: { pipelinePRDetailRef: null },
+  po: { poDetailRef: null, poSupplierDetailName: null },
+  shipments: { shipDetailRef: null, doDetailRef: null, doVerifyRef: null, doVerifyLines: null },
+  receiving: { grnDetailRef: null, exceptionDetailRef: null },
+  inventory: { productDetailRef: null },
+};
+function parentPatch(nav) {
+  const p = PARENT_OF_DETAIL[nav.workspace];
+  return p && Object.keys(p).some(k => nav[k] != null) ? p : null;
+}
 
 const AppContext = createContext(null);
 
@@ -64,7 +91,8 @@ export function AppProvider({ children }) {
     return boot ? applySnapshot(INITIAL_NAV, boot) : INITIAL_NAV;
   });
   const navRef = useRef(nav);
-  const historyRef = useRef([]);
+  const historyRef = useRef(null);
+  if (historyRef.current === null) historyRef.current = loadHistory();
   const highlightRef = useRef(null);
 
   const [toasts, setToasts] = useState([]);
@@ -88,14 +116,19 @@ export function AppProvider({ children }) {
     // Re-render the current workspace from scratch.
     const rerender = (patch = {}) => commit({ ...cur(), ...patch, renderKey: cur().renderKey + 1 });
     const showWorkspace = (key, patch = {}) => commit({ ...cur(), ...patch, workspace: key, renderKey: cur().renderKey + 1 });
-    const pushNavHistory = () => historyRef.current.push(captureSnapshot(cur()));
+    const pushNavHistory = () => { historyRef.current.push(captureSnapshot(cur())); saveHistory(historyRef.current); };
 
     const a = {
       update, rerender, showWorkspace,
-      sidebarNavigate(key) { historyRef.current.length = 0; showWorkspace(key); },
+      sidebarNavigate(key) { historyRef.current.length = 0; saveHistory(historyRef.current); showWorkspace(key); },
       goBack() {
-        if (historyRef.current.length === 0) { showWorkspace('overview'); return; }
+        if (historyRef.current.length === 0) {
+          const parent = parentPatch(cur());
+          if (parent) rerender(parent); else showWorkspace('overview');
+          return;
+        }
         const s = historyRef.current.pop();
+        saveHistory(historyRef.current);
         const restored = applySnapshot(cur(), s);
         commit({ ...restored, renderKey: cur().renderKey + 1 });
       },
