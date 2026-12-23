@@ -19,13 +19,13 @@ export function TabRow({ tabs, active, onSelect }) {
   );
 }
 
-export function RankBar({ label, value, display, max, color, money: isMoney }) {
+export function RankBar({ label, value, display, max, color, money: isMoney, wide }) {
   const pct = max > 0 ? (value / max * 100) : 0;
   return (
     <div className="rank-row">
       <span className="rank-label">{label}</span>
       <div className="rank-track"><div className="rank-fill" style={{ width: `${pct}%`, background: color || 'var(--orange)' }} /></div>
-      <span className="rank-val" style={isMoney ? { width: 'auto', whiteSpace: 'nowrap' } : undefined}>{isMoney ? money(value) : (display ?? value)}</span>
+      <span className="rank-val" style={isMoney || wide ? { width: 'auto', whiteSpace: 'nowrap' } : undefined}>{isMoney ? money(value) : (display ?? value)}</span>
     </div>
   );
 }

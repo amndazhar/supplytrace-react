@@ -1,10 +1,23 @@
-import { PRODUCTS, money, pipelineOverview, poTotals, receivingQueue } from '@shared/data.js';
+/* Role-specific overview. Every role gets the same layout:
+     page head → metric row → (procurement progress, if the role can open the
+     pipeline) → two rows of two panels.
+   What fills each slot comes from ROLE_VIEWS below, and every link is checked against the role's
+   page access, so a card never leads to a page the role can't open. */
+import {
+  APPROVAL_RULES, BUDGETS, DELIVERY_ORDERS, POS, PRODUCTS, PRS, ROLES, SHIPMENTS, USERS,
+  budgetAvailable, money, pipelineOverview, poTotals, prTotal, putawayQueue, receivingQueue,
+} from '@shared/data.js';
 import { useApp } from '../state/AppState.jsx';
+import { useAuth } from '../state/AuthState.jsx';
+import { canAccess, canOpenAttention, roleCode } from '../lib/access.js';
 import { Chevron, EmptyState, Metric, PageHead, RankBar } from '../components/ui.jsx';
 import {
   attentionAge, attentionWhyNext, budgetUtilization, inventoryHealthBuckets, openDiscrepancies,
   openPOs, openPOValue, overdueShipments, poValueByDate, stockAtRisk, supplierSnapshot,
 } from '../lib/metrics.js';
+import { WH_ZONES, WH_ZONE_LABELS, whBinStats, whOverallStats, whZoneBin } from '../lib/warehouse.js';
+
+/* ---------- shared panels ---------- */
 
 function PipelineProgressStrip() {
   const { actions } = useApp();
@@ -40,10 +53,15 @@ function PoValueTrend() {
   );
 }
 
+function roleAttention(user) {
+  return pipelineOverview().attention.filter(it => canOpenAttention(user, it));
+}
+
 function AttentionQueue() {
   const { actions } = useApp();
-  const items = pipelineOverview().attention;
-  if (items.length === 0) return <EmptyState>Nothing needs attention right now.</EmptyState>;
+  const { user } = useAuth();
+  const items = roleAttention(user);
+  if (items.length === 0) return <EmptyState>Nothing needs your attention right now.</EmptyState>;
   const toneRank = { bad: 0, warn: 1, info: 2, neutral: 3, good: 4 };
   const withMeta = items.map(it => Object.assign({}, it, { age: attentionAge(it) }, attentionWhyNext(it.type)));
   withMeta.sort((a, b) => (toneRank[a.tone] ?? 3) - (toneRank[b.tone] ?? 3) || (b.age || 0) - (a.age || 0));
@@ -64,7 +82,7 @@ function InventoryHealth() {
   const b = inventoryHealthBuckets();
   const risk = stockAtRisk().sort((a, c) => (a.cover ?? Infinity) - (c.cover ?? Infinity)).slice(0, 5);
   return (
-    <>
+    <div style={{ padding: '14px 16px 0' }}>
       <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
         <span className="status good">Healthy {b.healthy}</span>
         <span className="status warn">Below reorder {b.belowReorder}</span>
@@ -81,7 +99,7 @@ function InventoryHealth() {
             <Chevron />
           </div>
         ))}
-    </>
+    </div>
   );
 }
 
@@ -102,47 +120,289 @@ function SupplierSnapshotList() {
   ));
 }
 
-export default function Overview() {
+/* ---------- Manager / Supervisor panels ---------- */
+
+const pendingPRs = () => PRS.filter(p => p.status === 'Pending Approval');
+const pendingPOs = () => POS.filter(p => p.status === 'Pending Approval' || p.status === 'Pending Review');
+
+function PendingApprovals() {
   const { actions } = useApp();
-  const disc = openDiscrepancies();
-  const sevBreakdown = Object.keys(disc.bySeverity).map(k => `${disc.bySeverity[k]} ${k.toLowerCase()}`).join(', ');
-  const risk = stockAtRisk();
-  const budget = budgetUtilization();
+  const prs = pendingPRs();
+  const pos = pendingPOs();
+  if (prs.length + pos.length === 0) return <EmptyState>Nothing is waiting on your decision.</EmptyState>;
   return (
     <>
-      <PageHead eyebrow="Supply chain control centre" title="Operations overview" sub="What needs attention across procurement, delivery, receiving and inventory — and why it matters." />
-      <section className="metrics" style={{ gridTemplateColumns: 'repeat(6,1fr)' }}>
-        <Metric onClick={() => actions.showWorkspace('po')} label="Open PO value" value={money(openPOValue())} valueStyle={{ fontSize: 19 }} note="Committed, not yet closed/cancelled" />
-        <Metric onClick={() => actions.showWorkspace('receiving')} label="Awaiting delivery / receiving" value={receivingQueue().length} note="Not yet fully received" />
-        <Metric onClick={() => actions.showWorkspace('shipments')} label="Overdue shipments" value={overdueShipments().length} valueClass="orange" note="Past expected arrival" />
-        <Metric onClick={actions.goToExceptions} label="Open discrepancies" value={disc.open.length} valueClass="orange" note={sevBreakdown || 'No open discrepancies'} />
-        <Metric onClick={() => actions.showWorkspace('inventory')} label="Stock at risk" value={risk.length} note="At or below reorder point" />
-        <Metric onClick={actions.goToBudgets} label="Budget utilization" value={budget.totalPct != null ? budget.totalPct.toFixed(0) + '%' : '—'} valueStyle={{ fontSize: 19 }} note="Committed + actual ÷ allocated" />
-      </section>
-      <section className="pipeline-card" style={{ marginBottom: 18 }}>
-        <div className="panel-head"><div><div className="panel-title">Procurement progress</div><div className="panel-sub">Where every request and order currently sits · click a stage to inspect it</div></div></div>
-        <div style={{ padding: '16px 20px' }}><PipelineProgressStrip /></div>
-      </section>
-      <div className="lower-grid">
-        <section className="pipeline-card">
-          <div className="panel-head"><div><div className="panel-title">Committed PO value</div><div className="panel-sub">Open purchase orders, by order date and by supplier</div></div></div>
-          <div style={{ padding: '16px 20px' }}><PoValueTrend /></div>
-        </section>
-        <section className="subpanel">
-          <div className="subpanel-head"><b>Attention &amp; risk queue</b><span>{pipelineOverview().attention.length} open</span></div>
-          <div className="attention"><AttentionQueue /></div>
-        </section>
+      {prs.map(p => (
+        <div key={p.ref} className="list-row" style={{ gridTemplateColumns: '1fr 110px 120px 22px' }} onClick={() => actions.navigateToPR(p.ref)}>
+          <div><div className="row-title">{p.ref} · requisition</div><div className="row-sub">{p.requester}, {p.dept} — {p.justification}</div></div>
+          <div className="row-title" style={{ textAlign: 'right' }}>{money(prTotal(p))}</div>
+          <span className="status warn">{p.status}</span>
+          <Chevron />
+        </div>
+      ))}
+      {pos.map(p => (
+        <div key={p.ref} className="list-row" style={{ gridTemplateColumns: '1fr 110px 120px 22px' }} onClick={() => actions.navigateToPO(p.ref)}>
+          <div><div className="row-title">{p.ref} · purchase order</div><div className="row-sub">{p.supplier} · ordered {p.orderDate}</div></div>
+          <div className="row-title" style={{ textAlign: 'right' }}>{money(poTotals(p).grand)}</div>
+          <span className="status warn">{p.status}</span>
+          <Chevron />
+        </div>
+      ))}
+    </>
+  );
+}
+
+function BudgetByDepartment() {
+  const rows = Object.keys(BUDGETS).map(d => {
+    const b = budgetAvailable(d);
+    const used = b.committed + b.actualSpend;
+    return { dept: d, b, pct: b.allocated > 0 ? used / b.allocated * 100 : 0 };
+  }).sort((a, c) => c.pct - a.pct);
+  return (
+    <div style={{ padding: '14px 16px' }}>
+      {rows.map(r => (
+        <RankBar key={r.dept} label={r.dept} value={Math.min(r.pct, 100)} max={100} wide
+          color={r.b.available < 0 ? 'var(--red)' : r.pct > 85 ? 'var(--amber)' : 'var(--green)'}
+          display={`${r.pct.toFixed(0)}% · ${r.b.available < 0 ? 'over by ' + money(-r.b.available) : money(r.b.available) + ' left'}`} />
+      ))}
+      <p style={{ fontSize: 10, color: '#888', margin: '10px 0 0' }}>Committed + actual spend against each cost centre's allocation.</p>
+    </div>
+  );
+}
+
+/* ---------- Warehouse Operator panels ---------- */
+
+function ReceivingQueueList() {
+  const { actions } = useApp();
+  const q = receivingQueue();
+  if (q.length === 0) return <EmptyState>No deliveries are waiting to be received.</EmptyState>;
+  return q.map(r => (
+    <div key={r.po} className="list-row" style={{ gridTemplateColumns: '1fr 90px 130px 22px' }}
+      onClick={() => r.receivable ? actions.showWorkspace('receiving', { recvTab: 'queue', grnDetailRef: null, exceptionDetailRef: null })
+        : r.doRef && r.doRef.startsWith('DO-') ? actions.navigateToDOVerify(r.doRef) : actions.showWorkspace('shipments')}>
+      <div><div className="row-title">{r.po} · {r.doRef}</div><div className="row-sub">{r.supplier} — {r.receivable ? 'Ready to receive' : r.blockedNote}</div></div>
+      <div className="row-sub" style={{ textAlign: 'right' }}>{r.eta}</div>
+      <span className={`status ${r.receivable ? 'good' : r.vtone === 'bad' ? 'bad' : 'warn'}`}>{r.receivable ? 'Receivable' : r.verification}</span>
+      <Chevron />
+    </div>
+  ));
+}
+
+function PutawayList() {
+  const { actions } = useApp();
+  const items = putawayQueue();
+  if (items.length === 0) return <EmptyState>Nothing is waiting for putaway.</EmptyState>;
+  return items.slice(0, 6).map((it, i) => (
+    <div key={i} className="list-row" style={{ gridTemplateColumns: '1fr 80px 22px' }} onClick={() => actions.showWorkspace('receiving', { recvTab: 'putaway', grnDetailRef: null, exceptionDetailRef: null })}>
+      <div><div className="row-title">{it.product}</div><div className="row-sub">{it.grn} · {it.blocked ? it.blockedNote : it.blockedNote || 'Ready to assign a location'}</div></div>
+      <div className="row-sub" style={{ textAlign: 'right' }}>{it.qty} {it.unit}</div>
+      <Chevron />
+    </div>
+  ));
+}
+
+function WarehouseOccupancy() {
+  return (
+    <div style={{ padding: '14px 16px' }}>
+      {WH_ZONES.map(z => {
+        const st = whBinStats(whZoneBin(z.id));
+        const hex = st.tone === 'bad' ? 'var(--red)' : st.tone === 'warn' ? 'var(--amber)' : 'var(--green)';
+        return <RankBar key={z.id} label={WH_ZONE_LABELS[z.id]} value={st.pct} max={100} color={hex} display={`${st.pct.toFixed(0)}%`} />;
+      })}
+      <p style={{ fontSize: 10, color: '#888', margin: '10px 0 0' }}>Bin occupancy against capacity, Warehouse 1.</p>
+    </div>
+  );
+}
+
+/* ---------- Administrator panels ---------- */
+
+function UsersByRole() {
+  return ROLES.map(r => {
+    const users = USERS.filter(u => u.role === r.name);
+    const invited = users.filter(u => u.status !== 'Active').length;
+    return (
+      <div key={r.name} className="list-row" style={{ gridTemplateColumns: '1fr 70px 80px' }}>
+        <div><div className="row-title">{r.name}</div><div className="row-sub">{r.permissions.join(' · ')}</div></div>
+        <div className="row-title" style={{ textAlign: 'right' }}>{users.length} user{users.length === 1 ? '' : 's'}</div>
+        <span className={`status ${invited ? 'warn' : 'good'}`}>{invited ? `${invited} invited` : 'All active'}</span>
       </div>
-      <div className="lower-grid" style={{ marginTop: 15 }}>
-        <section className="subpanel">
-          <div className="subpanel-head"><b>Inventory health</b><span>{PRODUCTS.length} products tracked</span></div>
-          <div style={{ padding: '14px 16px 0' }}><InventoryHealth /></div>
+    );
+  });
+}
+
+function ApprovalRulesList() {
+  return APPROVAL_RULES.map(r => (
+    <div key={r.id} className="list-row" style={{ gridTemplateColumns: '1fr 80px' }}>
+      <div><div className="row-title">{r.workflow} · {r.amountRange}</div><div className="row-sub">{r.scope} → {r.approverRole}</div></div>
+      <span className={`status ${r.active ? 'good' : 'warn'}`}>{r.active ? 'Active' : 'Inactive'}</span>
+    </div>
+  ));
+}
+
+/* ---------- role configuration ---------- */
+
+const pct = n => (n != null ? n.toFixed(0) + '%' : '—');
+
+const ROLE_VIEWS = {
+  PROC: (a) => {
+    const disc = openDiscrepancies();
+    return {
+      eyebrow: 'Procurement', title: 'Procurement overview',
+      sub: 'Orders, deliveries and discrepancies you are responsible for moving forward.',
+      metrics: [
+        { label: 'Open PO value', value: money(openPOValue()), big: true, note: 'Committed, not yet closed/cancelled', ws: 'po', go: () => a.showWorkspace('po') },
+        { label: 'POs awaiting approval', value: pendingPOs().length, valueClass: pendingPOs().length ? 'orange' : '', note: 'Pending approval or review', ws: 'po', go: () => a.showWorkspace('po') },
+        { label: 'Overdue shipments', value: overdueShipments().length, valueClass: 'orange', note: 'Past expected arrival', ws: 'shipments', go: () => a.showWorkspace('shipments') },
+        { label: 'Open discrepancies', value: disc.open.length, valueClass: 'orange', note: Object.keys(disc.bySeverity).map(k => `${disc.bySeverity[k]} ${k.toLowerCase()}`).join(', ') || 'None open', ws: 'receiving', go: a.goToExceptions },
+        { label: 'Stock at risk', value: stockAtRisk().length, note: 'At or below reorder point', ws: 'inventory', go: () => a.showWorkspace('inventory') },
+        { label: 'Awaiting receiving', value: receivingQueue().length, note: 'Not yet fully received', ws: 'receiving', go: () => a.showWorkspace('receiving') },
+      ],
+      rows: [
+        [{ kind: 'card', title: 'Committed PO value', sub: 'Open purchase orders, by order date and by supplier', pad: true, body: <PoValueTrend /> }, 'attention'],
+        [{ title: 'Inventory health', aside: `${PRODUCTS.length} products tracked`, body: <InventoryHealth /> },
+         { title: 'Supplier snapshot', link: { label: 'Full comparison →', ws: 'performance', go: () => a.showWorkspace('performance') }, body: <SupplierSnapshotList /> }],
+      ],
+    };
+  },
+
+  MGR: (a) => {
+    const disc = openDiscrepancies();
+    const budget = budgetUtilization();
+    const prs = pendingPRs();
+    return {
+      eyebrow: 'Management', title: 'Management overview',
+      sub: 'Decisions waiting on you, spend against budget, and the issues that need an owner.',
+      metrics: [
+        { label: 'Requisitions to approve', value: prs.length, valueClass: prs.length ? 'orange' : '', note: money(prs.reduce((s, p) => s + prTotal(p), 0)) + ' requested', ws: 'pipeline', go: () => a.showWorkspace('pipeline') },
+        { label: 'POs awaiting approval', value: pendingPOs().length, valueClass: pendingPOs().length ? 'orange' : '', note: 'High-value or under review', ws: 'po', go: () => a.showWorkspace('po') },
+        { label: 'Open PO value', value: money(openPOValue()), big: true, note: 'Committed, not yet closed/cancelled', ws: 'po', go: () => a.showWorkspace('po') },
+        { label: 'Budget utilization', value: pct(budget.totalPct), big: true, note: 'Committed + actual ÷ allocated' },
+        { label: 'Open discrepancies', value: disc.open.length, valueClass: 'orange', note: Object.keys(disc.bySeverity).map(k => `${disc.bySeverity[k]} ${k.toLowerCase()}`).join(', ') || 'None open', ws: 'receiving', go: a.goToExceptions },
+        { label: 'Overdue shipments', value: overdueShipments().length, valueClass: 'orange', note: 'Past expected arrival' },
+      ],
+      rows: [
+        [{ kind: 'card', title: 'Waiting on your decision', sub: 'Requisitions and purchase orders pending approval', body: <PendingApprovals /> }, 'attention'],
+        [{ title: 'Budget by cost centre', aside: `${Object.keys(BUDGETS).length} cost centres`, body: <BudgetByDepartment /> },
+         { title: 'Supplier snapshot', link: { label: 'Full comparison →', ws: 'performance', go: () => a.showWorkspace('performance') }, body: <SupplierSnapshotList /> }],
+      ],
+    };
+  },
+
+  WH: (a) => {
+    const q = receivingQueue();
+    const putaway = putawayQueue();
+    const doPending = DELIVERY_ORDERS.filter(d => d.verification !== 'Verified');
+    const inbound = SHIPMENTS.filter(s => ['In Transit', 'Expected', 'Delayed', 'Partially Delivered'].includes(s.status));
+    const occ = whOverallStats();
+    return {
+      eyebrow: 'Warehouse operations', title: 'Warehouse overview',
+      sub: "Today's inbound deliveries, receiving and putaway work, and the state of Warehouse 1.",
+      metrics: [
+        { label: 'Awaiting receiving', value: q.length, note: `${q.filter(r => r.receivable).length} ready to receive now`, ws: 'receiving', go: () => a.showWorkspace('receiving') },
+        { label: 'DOs to verify', value: doPending.length, valueClass: doPending.length ? 'orange' : '', note: 'Before goods can be received', ws: 'shipments', go: () => a.showWorkspace('shipments', { shipTab: 'dos', shipDetailRef: null, doDetailRef: null, doVerifyRef: null }) },
+        { label: 'Putaway pending', value: putaway.length, note: `${putaway.filter(p => p.blocked).length} held for review`, ws: 'receiving', go: () => a.showWorkspace('receiving', { recvTab: 'putaway', grnDetailRef: null, exceptionDetailRef: null }) },
+        { label: 'Inbound shipments', value: inbound.length, note: `${overdueShipments().length} overdue`, ws: 'shipments', go: () => a.showWorkspace('shipments') },
+        { label: 'Stock at risk', value: stockAtRisk().length, note: 'At or below reorder point', ws: 'inventory', go: () => a.showWorkspace('inventory') },
+        { label: 'Warehouse occupancy', value: pct(occ.pct), big: true, note: `${occ.totalItems} item lines in ${WH_ZONES.length} zones`, ws: 'warehouse', go: () => a.showWorkspace('warehouse', { whView: 'table' }) },
+      ],
+      rows: [
+        [{ kind: 'card', title: 'Receiving queue', sub: 'Deliveries expected or arrived, and what is blocking each one', body: <ReceivingQueueList /> }, 'attention'],
+        [{ title: 'Putaway', aside: `${putaway.length} line${putaway.length === 1 ? '' : 's'}`, body: <PutawayList /> },
+         { title: 'Warehouse occupancy', link: { label: 'Open warehouse →', ws: 'warehouse', go: () => a.showWorkspace('warehouse') }, body: <WarehouseOccupancy /> }],
+      ],
+    };
+  },
+
+  ADM: (a) => {
+    const active = USERS.filter(u => u.status === 'Active').length;
+    const invited = USERS.length - active;
+    const activeRules = APPROVAL_RULES.filter(r => r.active).length;
+    const overBudget = Object.keys(BUDGETS).filter(d => budgetAvailable(d).available < 0).length;
+    const settings = (tab) => () => a.showWorkspace('settings', { settingsTab: tab });
+    return {
+      eyebrow: 'Administration', title: 'Administration overview',
+      sub: 'Users, roles, approval rules and budgets that keep SupplyTrace configured correctly.',
+      metrics: [
+        { label: 'Active users', value: active, note: `${USERS.length} accounts in total`, ws: 'settings', go: settings('users') },
+        { label: 'Pending invitations', value: invited, valueClass: invited ? 'orange' : '', note: 'Invited, not yet activated', ws: 'settings', go: settings('users') },
+        { label: 'Roles', value: ROLES.length, note: 'Access levels configured', ws: 'settings', go: settings('users') },
+        { label: 'Active approval rules', value: activeRules, note: `${APPROVAL_RULES.length - activeRules} inactive`, ws: 'settings', go: settings('rules') },
+        { label: 'Cost centres', value: Object.keys(BUDGETS).length, valueClass: overBudget ? 'orange' : '', note: overBudget ? `${overBudget} over allocation` : 'All within allocation', ws: 'settings', go: settings('budgets') },
+        { label: 'Products catalogued', value: PRODUCTS.length, note: 'Across all suppliers', ws: 'inventory', go: () => a.showWorkspace('inventory') },
+      ],
+      rows: [
+        [{ kind: 'card', title: 'Users by role', sub: 'Each role, what it may do, and who holds it', body: <UsersByRole /> }, 'attention'],
+        [{ title: 'Inventory health', aside: `${PRODUCTS.length} products tracked`, body: <InventoryHealth /> },
+         { title: 'Approval rules', aside: `${activeRules} active`, body: <ApprovalRulesList /> }],
+      ],
+    };
+  },
+};
+
+/* ---------- layout ---------- */
+
+function Panel({ p }) {
+  const { user } = useAuth();
+  if (p === 'attention') {
+    return (
+      <section className="subpanel">
+        <div className="subpanel-head"><b>Needs your attention</b><span>{roleAttention(user).length} open</span></div>
+        <div className="attention"><AttentionQueue /></div>
+      </section>
+    );
+  }
+  if (p.kind === 'card') {
+    return (
+      <section className="pipeline-card">
+        <div className="panel-head"><div><div className="panel-title">{p.title}</div><div className="panel-sub">{p.sub}</div></div></div>
+        <div style={p.pad ? { padding: '16px 20px' } : undefined}>{p.body}</div>
+      </section>
+    );
+  }
+  const link = p.link && canAccess(user, p.link.ws) ? p.link : null;
+  return (
+    <section className="subpanel">
+      <div className="subpanel-head"><b>{p.title}</b><span>{link
+        ? <a style={{ color: 'var(--orange)', textDecoration: 'none', cursor: 'pointer' }} onClick={link.go}>{link.label}</a>
+        : p.aside}</span></div>
+      {p.body}
+    </section>
+  );
+}
+
+export default function Overview() {
+  const { actions } = useApp();
+  const { user } = useAuth();
+  const build = ROLE_VIEWS[roleCode(user)] || ROLE_VIEWS.PROC;
+  const view = build(actions);
+  const allowed = (ws) => !ws || canAccess(user, ws);
+  const firstName = user.name.split(' ')[0];
+
+  return (
+    <>
+      <PageHead eyebrow={view.eyebrow} title={view.title} sub={`Welcome back, ${firstName}. ${view.sub}`} />
+
+
+      <section className="metrics" style={{ gridTemplateColumns: `repeat(${view.metrics.length},1fr)` }}>
+        {view.metrics.map(m => (
+          <Metric key={m.label} label={m.label} value={m.value} note={m.note} valueClass={m.valueClass || undefined}
+            valueStyle={m.big ? { fontSize: 19 } : undefined}
+            onClick={m.go && allowed(m.ws) ? m.go : undefined} />
+        ))}
+      </section>
+
+      {canAccess(user, 'pipeline') && (
+        <section className="pipeline-card" style={{ marginBottom: 18 }}>
+          <div className="panel-head"><div><div className="panel-title">Procurement progress</div><div className="panel-sub">Where every request and order currently sits · click a stage to inspect it</div></div></div>
+          <div style={{ padding: '16px 20px' }}><PipelineProgressStrip /></div>
         </section>
-        <section className="subpanel">
-          <div className="subpanel-head"><b>Supplier snapshot</b><span><a style={{ color: 'var(--orange)', textDecoration: 'none', cursor: 'pointer' }} onClick={() => actions.showWorkspace('performance')}>Full comparison →</a></span></div>
-          <SupplierSnapshotList />
-        </section>
-      </div>
+      )}
+
+      {view.rows.map((row, i) => (
+        <div key={i} className="lower-grid" style={i > 0 ? { marginTop: 15 } : undefined}>
+          {row.map((p, j) => <Panel key={j} p={p} />)}
+        </div>
+      ))}
     </>
   );
 }

@@ -1,5 +1,5 @@
 /* ============================= PROCUREMENT MASTER DATA ============================= */
-function money(n){ return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function money(n){ return 'RM' + n.toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function lineTotal(it){ return it.qty * it.unitCost; }
 function sumItems(items){ return items.reduce((s, it) => s + lineTotal(it), 0); }
 
@@ -26,7 +26,7 @@ const PRS = [
     attachments: [{ name: 'gloves_quote_meridian.pdf' }],
     activity: [
       { t: 'Nov 5, 2026, 9:10 AM', e: 'PR-2026-00256 created by Tunde Bello' },
-      { t: 'Nov 5, 2026, 9:12 AM', e: 'Submitted for approval — routed to Budget Owner, Facilities' },
+      { t: 'Nov 5, 2026, 9:12 AM', e: 'Submitted for approval — routed to Manager / Supervisor, Facilities' },
     ],
   },
   {
@@ -39,7 +39,7 @@ const PRS = [
     attachments: [],
     activity: [
       { t: 'Nov 5, 2026, 1:28 PM', e: 'PR-2026-00261 created by Amaka Obi' },
-      { t: 'Nov 5, 2026, 1:30 PM', e: 'Submitted for approval — routed to Budget Owner, Warehouse Ops' },
+      { t: 'Nov 5, 2026, 1:30 PM', e: 'Submitted for approval — routed to Manager / Supervisor, Warehouse Ops' },
     ],
   },
   {
@@ -48,7 +48,7 @@ const PRS = [
     requiredBy: 'Nov 3, 2026', supplier: 'Alpine Industrial Co.',
     items: [{ desc: 'Structural fastener assortment per quotation ALP-Q-2291', qty: 1, unit: 'lot', unitCost: 18420 }],
     status: 'Approved', submittedAt: 'Oct 28, 2026, 10:00 AM', convertedToPO: 'PO-2026-00482',
-    approvals: [{ approver: 'David Kim', role: 'Budget Owner — Procurement', decision: 'Approved', decisionAt: 'Nov 3, 2026, 3:40 PM', comments: 'Approved against Q4 procurement allocation.' }],
+    approvals: [{ approver: 'David Kim', role: 'Manager / Supervisor — Procurement', decision: 'Approved', decisionAt: 'Nov 3, 2026, 3:40 PM', comments: 'Approved against Q4 procurement allocation.' }],
     attachments: [{ name: 'ALP-Q-2291_quotation.pdf' }],
     activity: [
       { t: 'Oct 28, 2026, 9:55 AM', e: 'PR-2026-00248 created by Priya Shah' },
@@ -63,7 +63,7 @@ const PRS = [
     requiredBy: 'Oct 30, 2026', supplier: 'Meridian Hardware Supply',
     items: [{ desc: 'Hardware consumables per quotation schedule MH-Q-1140', qty: 1, unit: 'lot', unitCost: 10840 }],
     status: 'Approved', submittedAt: 'Oct 24, 2026, 9:00 AM', convertedToPO: 'PO-2026-00415',
-    approvals: [{ approver: 'David Kim', role: 'Budget Owner — Warehouse Ops', decision: 'Approved', decisionAt: 'Oct 30, 2026, 11:00 AM', comments: 'Within quarterly allocation.' }],
+    approvals: [{ approver: 'David Kim', role: 'Manager / Supervisor — Warehouse Ops', decision: 'Approved', decisionAt: 'Oct 30, 2026, 11:00 AM', comments: 'Within quarterly allocation.' }],
     attachments: [{ name: 'MH-Q-1140_quotation.pdf' }],
     activity: [
       { t: 'Oct 24, 2026, 9:00 AM', e: 'PR-2026-00240 created by Jide Okafor' },
@@ -81,7 +81,7 @@ const PRS = [
       { desc: 'RJ45 Connectors (100-pack)', qty: 10, unit: 'pack', unitCost: 18.50 },
     ],
     status: 'Returned for Revision', submittedAt: 'Nov 6, 2026, 9:00 AM',
-    approvals: [{ approver: 'David Kim', role: 'Budget Owner — IT', decision: 'Returned', decisionAt: 'Nov 6, 2026, 2:15 PM', comments: 'Please confirm whether this is covered under the existing network upgrade capital project before resubmitting — risk of duplicate budget use.' }],
+    approvals: [{ approver: 'David Kim', role: 'Manager / Supervisor — IT', decision: 'Returned', decisionAt: 'Nov 6, 2026, 2:15 PM', comments: 'Please confirm whether this is covered under the existing network upgrade capital project before resubmitting — risk of duplicate budget use.' }],
     attachments: [],
     activity: [
       { t: 'Nov 6, 2026, 9:00 AM', e: 'PR-2026-00233 created by Sam Tetteh' },
@@ -95,7 +95,7 @@ const PRS = [
     requiredBy: 'Nov 1, 2026', supplier: null,
     items: [{ desc: 'Office Chair (ergonomic)', qty: 6, unit: 'unit', unitCost: 300 }],
     status: 'Rejected', submittedAt: 'Oct 27, 2026, 10:00 AM',
-    approvals: [{ approver: 'David Kim', role: 'Budget Owner — Facilities', decision: 'Rejected', decisionAt: 'Oct 29, 2026, 10:00 AM', comments: 'Non-essential spend deferred to next fiscal year per cost-reduction directive.' }],
+    approvals: [{ approver: 'David Kim', role: 'Manager / Supervisor — Facilities', decision: 'Rejected', decisionAt: 'Oct 29, 2026, 10:00 AM', comments: 'Non-essential spend deferred to next fiscal year per cost-reduction directive.' }],
     attachments: [],
     activity: [
       { t: 'Oct 27, 2026, 10:00 AM', e: 'PR-2026-00210 created by Tunde Bello' },
@@ -119,7 +119,7 @@ const PRS = [
     requiredBy: 'Oct 20, 2026', supplier: 'Meridian Hardware Supply',
     items: [{ desc: 'Heavy-Duty Shelving Brackets', qty: 40, unit: 'unit', unitCost: 22.50 }],
     status: 'Approved', submittedAt: 'Oct 10, 2026, 9:00 AM', convertedToPO: 'PO-2026-00490',
-    approvals: [{ approver: 'David Kim', role: 'Budget Owner — Warehouse Ops', decision: 'Approved', decisionAt: 'Oct 14, 2026, 11:00 AM', comments: 'Within quarterly allocation.' }],
+    approvals: [{ approver: 'David Kim', role: 'Manager / Supervisor — Warehouse Ops', decision: 'Approved', decisionAt: 'Oct 14, 2026, 11:00 AM', comments: 'Within quarterly allocation.' }],
     attachments: [],
     activity: [
       { t: 'Oct 10, 2026, 9:00 AM', e: 'PR-2026-00265 created by Jide Okafor' },
@@ -134,7 +134,7 @@ const PRS = [
     requiredBy: 'Nov 20, 2026', supplier: 'Coastal Packaging Ltd.',
     items: [{ desc: 'Stretch Film Rolls', qty: 400, unit: 'roll', unitCost: 4.20 }],
     status: 'Approved', submittedAt: 'Nov 6, 2026, 2:00 PM', convertedToPO: 'PO-2026-00495',
-    approvals: [{ approver: 'David Kim', role: 'Budget Owner — Procurement', decision: 'Approved', decisionAt: 'Nov 7, 2026, 9:00 AM', comments: 'Approved against Q4 procurement allocation.' }],
+    approvals: [{ approver: 'David Kim', role: 'Manager / Supervisor — Procurement', decision: 'Approved', decisionAt: 'Nov 7, 2026, 9:00 AM', comments: 'Approved against Q4 procurement allocation.' }],
     attachments: [],
     activity: [
       { t: 'Nov 6, 2026, 2:00 PM', e: 'PR-2026-00270 created by Priya Shah' },
@@ -149,7 +149,7 @@ const PRS = [
     requiredBy: 'Oct 5, 2026', supplier: 'Alpine Industrial Co.',
     items: [{ desc: 'Structural fastener assortment per quotation ALP-Q-2150', qty: 1, unit: 'lot', unitCost: 9200 }],
     status: 'Approved', submittedAt: 'Sep 28, 2026, 10:00 AM', convertedToPO: 'PO-2026-00505',
-    approvals: [{ approver: 'David Kim', role: 'Budget Owner — Procurement', decision: 'Approved', decisionAt: 'Oct 2, 2026, 3:00 PM', comments: 'Approved against Q4 procurement allocation.' }],
+    approvals: [{ approver: 'David Kim', role: 'Manager / Supervisor — Procurement', decision: 'Approved', decisionAt: 'Oct 2, 2026, 3:00 PM', comments: 'Approved against Q4 procurement allocation.' }],
     attachments: [{ name: 'ALP-Q-2150_quotation.pdf' }],
     activity: [
       { t: 'Sep 28, 2026, 10:00 AM', e: 'PR-2026-00275 created by Priya Shah' },
@@ -163,7 +163,7 @@ const PRS = [
 const POS = [
   {
     ref: 'PO-2026-00415', supplier: 'Meridian Hardware Supply', originType: 'internal', sourcePR: 'PR-2026-00240',
-    status: 'Open / Partially Received', currency: 'USD',
+    status: 'Open / Partially Received', currency: 'MYR',
     orderDate: 'Oct 31, 2026', expectedDelivery: 'Nov 7, 2026',
     items: [
       { desc: 'M8 Hex Bolts (100-pack)', qty: 500, unit: 'pack', unitCost: 8.40 },
@@ -184,7 +184,7 @@ const POS = [
   },
   {
     ref: 'PO-2026-00482', supplier: 'Alpine Industrial Co.', originType: 'internal', sourcePR: 'PR-2026-00248',
-    status: 'Pending Approval', currency: 'USD',
+    status: 'Pending Approval', currency: 'MYR',
     orderDate: 'Nov 3, 2026', expectedDelivery: 'Nov 6, 2026',
     items: [{ desc: 'Structural fastener assortment per quotation ALP-Q-2291', qty: 1, unit: 'lot', unitCost: 18420 }],
     shipping: 0, taxRate: 0,
@@ -197,7 +197,7 @@ const POS = [
   {
     ref: 'PO-2026-00410', supplier: 'Brightline Electrical Supply', originType: 'internal', sourcePR: null,
     directPurchaseReason: 'Emergency replacement — WiFi access-point power supply failure risking warehouse scanner downtime.',
-    status: 'Open', currency: 'USD',
+    status: 'Open', currency: 'MYR',
     orderDate: 'Nov 5, 2026', expectedDelivery: 'Nov 8, 2026',
     items: [
       { desc: 'PoE Injector 48V', qty: 10, unit: 'unit', unitCost: 42.00 },
@@ -212,7 +212,7 @@ const POS = [
   },
   {
     ref: 'PO-2026-00371', supplier: 'Coastal Packaging Ltd.', originType: 'internal', sourcePR: 'PR-2026-00188',
-    status: 'Partially Received', currency: 'USD',
+    status: 'Partially Received', currency: 'MYR',
     orderDate: 'Oct 29, 2026', expectedDelivery: 'Nov 4, 2026',
     items: [
       { desc: 'Shrink Wrap Rolls', qty: 800, unit: 'roll', unitCost: 3.80 },
@@ -228,7 +228,7 @@ const POS = [
   },
   {
     ref: 'PO-2026-00398', supplier: 'Vantage Fasteners Inc.', originType: 'internal', sourcePR: null,
-    status: 'Open', currency: 'USD',
+    status: 'Open', currency: 'MYR',
     orderDate: 'Nov 6, 2026', expectedDelivery: 'Nov 11, 2026',
     items: [
       { desc: 'Hex Nuts Assortment', qty: 1500, unit: 'box', unitCost: 1.10 },
@@ -242,7 +242,7 @@ const POS = [
   },
   {
     ref: 'PO-2026-00290', supplier: 'Meridian Hardware Supply', originType: 'internal', sourcePR: 'PR-2026-00140',
-    status: 'Closed', currency: 'USD',
+    status: 'Closed', currency: 'MYR',
     orderDate: 'Oct 15, 2026', expectedDelivery: 'Oct 24, 2026',
     items: [{ desc: 'Assorted Fasteners Kit', qty: 1200, unit: 'kit', unitCost: 1.85 }],
     shipping: 20, taxRate: 0,
@@ -255,7 +255,7 @@ const POS = [
   },
   {
     ref: 'PO-2026-00455', supplier: 'Titan Logistics Supplies', originType: 'document_import', sourcePR: null,
-    status: 'Pending Review', currency: 'USD',
+    status: 'Pending Review', currency: 'MYR',
     orderDate: 'Nov 6, 2026', expectedDelivery: 'Nov 13, 2026',
     sourceDocument: 'Titan_PO_signed_scan.pdf',
     items: [{ desc: 'Heavy-Duty Shelving Unit', qty: 8, unit: 'unit', unitCost: 245.00 }],
@@ -269,7 +269,7 @@ const POS = [
   },
   {
     ref: 'PO-2026-00490', supplier: 'Meridian Hardware Supply', originType: 'internal', sourcePR: 'PR-2026-00265',
-    status: 'Closed', currency: 'USD',
+    status: 'Closed', currency: 'MYR',
     orderDate: 'Oct 15, 2026', expectedDelivery: 'Oct 22, 2026',
     items: [{ desc: 'Heavy-Duty Shelving Brackets', qty: 40, unit: 'unit', unitCost: 22.50 }],
     shipping: 15, taxRate: 0,
@@ -283,7 +283,7 @@ const POS = [
   },
   {
     ref: 'PO-2026-00495', supplier: 'Coastal Packaging Ltd.', originType: 'internal', sourcePR: 'PR-2026-00270',
-    status: 'Open', currency: 'USD',
+    status: 'Open', currency: 'MYR',
     orderDate: 'Nov 7, 2026', expectedDelivery: 'Nov 14, 2026',
     items: [{ desc: 'Stretch Film Rolls', qty: 400, unit: 'roll', unitCost: 4.20 }],
     shipping: 35, taxRate: 0,
@@ -296,7 +296,7 @@ const POS = [
   {
     ref: 'PO-2026-00500', supplier: 'Brightline Electrical Supply', originType: 'internal', sourcePR: null,
     directPurchaseReason: 'Scheduled electrical consumables replenishment under category policy.',
-    status: 'Open', currency: 'USD',
+    status: 'Open', currency: 'MYR',
     orderDate: 'Nov 3, 2026', expectedDelivery: 'Nov 7, 2026',
     items: [{ desc: 'LED High-Bay Fixtures', qty: 20, unit: 'unit', unitCost: 64.00 }],
     shipping: 30, taxRate: 0,
@@ -309,7 +309,7 @@ const POS = [
   },
   {
     ref: 'PO-2026-00505', supplier: 'Alpine Industrial Co.', originType: 'internal', sourcePR: 'PR-2026-00275',
-    status: 'Closed', currency: 'USD',
+    status: 'Closed', currency: 'MYR',
     orderDate: 'Oct 3, 2026', expectedDelivery: 'Oct 10, 2026',
     items: [{ desc: 'Structural fastener assortment per quotation ALP-Q-2150', qty: 1, unit: 'lot', unitCost: 9200 }],
     shipping: 0, taxRate: 0,
@@ -324,7 +324,7 @@ const POS = [
   {
     ref: 'PO-2026-00510', supplier: 'Vantage Fasteners Inc.', originType: 'internal', sourcePR: null,
     directPurchaseReason: 'Scheduled fastener assortment replenishment under category policy.',
-    status: 'Open', currency: 'USD',
+    status: 'Open', currency: 'MYR',
     orderDate: 'Nov 5, 2026', expectedDelivery: 'Nov 12, 2026',
     items: [{ desc: 'Carriage Bolts Assortment', qty: 1200, unit: 'box', unitCost: 1.35 }],
     shipping: 20, taxRate: 0,
@@ -785,30 +785,28 @@ function productAvailable(p){ return productOnHand(p) - p.reserved; }
 
 /* ============================= ADMINISTRATION MASTER DATA ============================= */
 const ROLES = [
-  { name: 'Requester / Department Staff', permissions: ['Create purchase requisitions'] },
-  { name: 'Budget Owner / Approver', permissions: ['Approve, reject or return requisitions', 'Authorize budget overrides'] },
   { name: 'Procurement Staff', permissions: ['Create purchase requisitions', 'Create and issue purchase orders', 'Manage suppliers and products', 'Review reconciliation and exceptions'] },
-  { name: 'Warehouse Operator', permissions: ['Submit receiving records', 'Putaway, transfer and issue stock'] },
-  { name: 'Manager / Supervisor', permissions: ['Approve requisitions and high-value purchase orders', 'Assign and resolve exceptions', 'View all operational and financial reports'] },
-  { name: 'System Administrator', permissions: ['Manage users, roles and permissions', 'Configure approval rules, budgets and warehouse setup', 'Manage integrations'] },
+  { name: 'Warehouse Operator', permissions: ['Create purchase requisitions', 'Submit receiving records', 'Putaway, transfer and issue stock'] },
+  { name: 'Manager / Supervisor', permissions: ['Create purchase requisitions', 'Approve, reject or return requisitions', 'Approve high-value purchase orders', 'Authorize budget overrides', 'Assign and resolve exceptions', 'View all operational and financial reports'] },
+  { name: 'Administrator', permissions: ['Manage users, roles and permissions', 'Configure approval rules, budgets and warehouse setup', 'Manage integrations'] },
 ];
 const USERS = [
   { name: 'Priya Shah', email: 'priya.shah@supplytrace.example', role: 'Procurement Staff', dept: 'Procurement', status: 'Active', lastActive: 'Just now' },
-  { name: 'David Kim', email: 'david.kim@supplytrace.example', role: 'Budget Owner / Approver', dept: 'Finance', status: 'Active', lastActive: 'Nov 7, 2026, 2:15 PM' },
+  { name: 'David Kim', email: 'david.kim@supplytrace.example', role: 'Manager / Supervisor', dept: 'Finance', status: 'Active', lastActive: 'Nov 7, 2026, 2:15 PM' },
   { name: 'Jide Okafor', email: 'jide.okafor@supplytrace.example', role: 'Warehouse Operator', dept: 'Warehouse Ops', status: 'Active', lastActive: 'Nov 7, 2026, 11:58 AM' },
-  { name: 'Amaka Obi', email: 'amaka.obi@supplytrace.example', role: 'Requester / Department Staff', dept: 'Warehouse Ops', status: 'Active', lastActive: 'Nov 5, 2026, 1:30 PM' },
-  { name: 'Tunde Bello', email: 'tunde.bello@supplytrace.example', role: 'Requester / Department Staff', dept: 'Facilities', status: 'Active', lastActive: 'Nov 5, 2026, 9:12 AM' },
-  { name: 'Sam Tetteh', email: 'sam.tetteh@supplytrace.example', role: 'Requester / Department Staff', dept: 'IT', status: 'Active', lastActive: 'Oct 24, 2026, 10:20 AM' },
+  { name: 'Amaka Obi', email: 'amaka.obi@supplytrace.example', role: 'Warehouse Operator', dept: 'Warehouse Ops', status: 'Active', lastActive: 'Nov 5, 2026, 1:30 PM' },
+  { name: 'Tunde Bello', email: 'tunde.bello@supplytrace.example', role: 'Manager / Supervisor', dept: 'Facilities', status: 'Active', lastActive: 'Nov 5, 2026, 9:12 AM' },
+  { name: 'Sam Tetteh', email: 'sam.tetteh@supplytrace.example', role: 'Manager / Supervisor', dept: 'IT', status: 'Active', lastActive: 'Oct 24, 2026, 10:20 AM' },
   { name: 'Dana Whitfield', email: 'dana.whitfield@supplytrace.example', role: 'Manager / Supervisor', dept: 'Operations', status: 'Active', lastActive: 'Nov 6, 2026, 4:45 PM' },
-  { name: 'Chidi Nwosu', email: 'chidi.nwosu@supplytrace.example', role: 'System Administrator', dept: 'IT', status: 'Active', lastActive: 'Nov 7, 2026, 8:00 AM' },
+  { name: 'Chidi Nwosu', email: 'chidi.nwosu@supplytrace.example', role: 'Administrator', dept: 'IT', status: 'Active', lastActive: 'Nov 7, 2026, 8:00 AM' },
   { name: 'Grace Milton', email: 'g.milton2@supplytrace.example', role: 'Warehouse Operator', dept: 'Warehouse Ops', status: 'Invited', lastActive: '—' },
 ];
 
 const APPROVAL_RULES = [
-  { id: 'AR-01', workflow: 'Requisition', scope: 'All departments', amountRange: 'Any amount', approverRole: 'Budget Owner / Approver', sequence: 1, active: true },
-  { id: 'AR-02', workflow: 'Requisition', scope: 'Procurement department', amountRange: 'Over $25,000', approverRole: 'Manager / Supervisor', sequence: 2, active: true },
-  { id: 'AR-03', workflow: 'Purchase Order', scope: 'All suppliers', amountRange: 'Up to $15,000', approverRole: 'Procurement Staff (self-approve)', sequence: 1, active: true },
-  { id: 'AR-04', workflow: 'Purchase Order', scope: 'All suppliers', amountRange: 'Over $15,000', approverRole: 'Manager / Supervisor', sequence: 1, active: true },
+  { id: 'AR-01', workflow: 'Requisition', scope: 'All departments', amountRange: 'Any amount', approverRole: 'Manager / Supervisor', sequence: 1, active: true },
+  { id: 'AR-02', workflow: 'Requisition', scope: 'Procurement department', amountRange: 'Over RM25,000', approverRole: 'Manager / Supervisor', sequence: 2, active: true },
+  { id: 'AR-03', workflow: 'Purchase Order', scope: 'All suppliers', amountRange: 'Up to RM15,000', approverRole: 'Procurement Staff (self-approve)', sequence: 1, active: true },
+  { id: 'AR-04', workflow: 'Purchase Order', scope: 'All suppliers', amountRange: 'Over RM15,000', approverRole: 'Manager / Supervisor', sequence: 1, active: true },
   { id: 'AR-05', workflow: 'Purchase Order', scope: 'Emergency / direct-purchase categories only', amountRange: 'Any amount — reason required', approverRole: 'Procurement Staff', sequence: 1, active: true },
 ];
 
@@ -848,10 +846,10 @@ const EXCEPTIONS = [
   {
     ref: 'EXC-2026-0071', category: 'Invoice Overbilling (Pricing/Tax Error)', severity: 'Critical', status: 'Under Investigation',
     po: 'PO-2026-00371', supplier: 'Coastal Packaging Ltd.', grn: 'GRN-2026-00411',
-    expectedValue: '$3,700.00 per approved PO terms', actualValue: '$4,940.00 invoiced',
+    expectedValue: 'RM3,700.00 per approved PO terms', actualValue: 'RM4,940.00 invoiced',
     financialImpact: 1240, financialLabel: 'Potential overbilling exposure',
     assignedTo: 'Priya Shah', openedAt: 'Nov 4, 2026, 3:00 PM', resolvedAt: null,
-    notes: [{ author: 'Priya Shah', time: 'Nov 4, 2026, 3:00 PM', text: 'Invoice total is $1,240 higher than the approved PO value — tax and shipping appear to have been applied both at line level and again at document level. Received quantities (GRN-2026-00411) match the PO; this is a billing calculation issue, not a delivery shortage.' }],
+    notes: [{ author: 'Priya Shah', time: 'Nov 4, 2026, 3:00 PM', text: 'Invoice total is RM1,240 higher than the approved PO value — tax and shipping appear to have been applied both at line level and again at document level. Received quantities (GRN-2026-00411) match the PO; this is a billing calculation issue, not a delivery shortage.' }],
     disputeRef: null, disputeStatus: null, supplierResponses: [],
     resolution: null,
   },
@@ -878,10 +876,10 @@ const EXCEPTIONS = [
   {
     ref: 'EXC-2026-0070', category: 'Price Mismatch', severity: 'Medium', status: 'Resolved',
     po: 'PO-2026-00290', supplier: 'Meridian Hardware Supply', grn: 'GRN-2026-00405',
-    expectedValue: '$1.90 / kit per PO', actualValue: '$1.85 / kit invoiced',
+    expectedValue: 'RM1.90 / kit per PO', actualValue: 'RM1.85 / kit invoiced',
     financialImpact: 0, financialLabel: 'Corrected — no residual exposure',
     assignedTo: 'Priya Shah', openedAt: 'Oct 24, 2026, 11:00 AM', resolvedAt: 'Nov 6, 2026, 9:00 AM',
-    notes: [{ author: 'Priya Shah', time: 'Oct 24, 2026, 11:00 AM', text: 'Invoice unit price differs from the PO agreed price by $0.05 per kit.' }],
+    notes: [{ author: 'Priya Shah', time: 'Oct 24, 2026, 11:00 AM', text: 'Invoice unit price differs from the PO agreed price by RM0.05 per kit.' }],
     disputeRef: null, disputeStatus: null, supplierResponses: [],
     resolution: { decision: 'Invoice corrected', reason: 'Supplier confirmed a pricing error and reissued a corrected invoice matching the PO unit price.', authorizedBy: 'Priya Shah', time: 'Nov 6, 2026, 9:00 AM' },
   },
@@ -907,8 +905,8 @@ const RECONCILIATION_RUNS = [
     ref: 'RUN-2026-00551', po: 'PO-2026-00410', supplier: 'Brightline Electrical Supply', date: 'Nov 7, 2026',
     status: 'Discrepancies Found', exceptions: [],
     lines: [
-      { desc: 'PoE Injector 48V', poQty: 10, poPrice: 42.00, invoiceQty: 10, invoicePrice: 48.00, result: 'Price mismatch (+$6.00/unit)', tone: 'bad', priceOnly: true },
-      { desc: 'Cat6 Cable Spool 305m', poQty: 4, poPrice: 210.00, invoiceQty: 4, invoicePrice: 280.00, result: 'Price mismatch (+$70.00/unit)', tone: 'bad', priceOnly: true },
+      { desc: 'PoE Injector 48V', poQty: 10, poPrice: 42.00, invoiceQty: 10, invoicePrice: 48.00, result: 'Price mismatch (+RM6.00/unit)', tone: 'bad', priceOnly: true },
+      { desc: 'Cat6 Cable Spool 305m', poQty: 4, poPrice: 210.00, invoiceQty: 4, invoicePrice: 280.00, result: 'Price mismatch (+RM70.00/unit)', tone: 'bad', priceOnly: true },
     ],
     totalsNote: 'Delivery has not yet occurred (shipment SHP-2026-0405 still in transit) — this run compares the early invoice against agreed PO pricing only. Quantity and receipt reconciliation will run once goods are received.',
   },
@@ -919,7 +917,7 @@ const RECONCILIATION_RUNS = [
       { desc: 'Shrink Wrap Rolls', poQty: 800, doQty: 800, grnQty: 800, result: 'Matched', tone: 'good' },
       { desc: 'Packaging Tape (Clear)', poQty: 300, doQty: 300, grnQty: 300, result: 'Matched', tone: 'good' },
     ],
-    totalsNote: 'All received quantities match the PO. Invoice total is $1,240 higher than the approved PO value — see EXC-2026-0071 for the billing-level discrepancy.',
+    totalsNote: 'All received quantities match the PO. Invoice total is RM1,240 higher than the approved PO value — see EXC-2026-0071 for the billing-level discrepancy.',
   },
   {
     ref: 'RUN-2026-00550', po: 'PO-2026-00290', supplier: 'Meridian Hardware Supply', date: 'Oct 24, 2026',
@@ -927,7 +925,7 @@ const RECONCILIATION_RUNS = [
     lines: [
       { desc: 'Assorted Fasteners Kit', poQty: 1200, doQty: 1200, grnQty: 1200, result: 'Matched', tone: 'good' },
     ],
-    totalsNote: 'A $0.05/kit price mismatch was identified and resolved — see EXC-2026-0070 (closed).',
+    totalsNote: 'A RM0.05/kit price mismatch was identified and resolved — see EXC-2026-0070 (closed).',
   },
   {
     ref: 'RUN-2026-00554', po: 'PO-2026-00482', supplier: 'Alpine Industrial Co.', date: null,

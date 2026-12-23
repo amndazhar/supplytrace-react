@@ -17,6 +17,15 @@ export default defineConfig({
       { find: /^@\//, replacement: src('vendor/warehouse-journey-3d/') },
     ],
   },
+  // Pre-bundle these at dev-server start. Several are only reached through the lazy-loaded 3D
+  // scene, and Vite would otherwise discover them mid-session, re-optimise and answer the open
+  // tab with "504 Outdated Optimize Dep".
+  optimizeDeps: {
+    include: [
+      'lucide-react', 'clsx', 'tailwind-merge',
+      'three', '@react-three/fiber', '@react-three/drei', '@react-three/postprocessing', 'postprocessing',
+    ],
+  },
   server: {
     port: 5173,
     proxy: {

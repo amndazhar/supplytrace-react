@@ -60,7 +60,7 @@ function PODetail({ po }) {
   const supplier = findSupplier(po.supplier);
   return (
     <>
-      <DetailHead backLabel="Back to purchase orders" eyebrow="Purchase order" title={po.ref} sub={`${po.supplier} · ${po.currency} ${money(t.grand)}`}>
+      <DetailHead backLabel="Back to purchase orders" eyebrow="Purchase order" title={po.ref} sub={`${po.supplier} · ${money(t.grand)}`}>
         <span className={`status ${statusToneClass(po.status === 'Closed' ? 'good' : 'warn')}`}>{po.status}</span>
       </DetailHead>
       <section className="metrics" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
@@ -78,12 +78,12 @@ function PODetail({ po }) {
               issuerSub={supplier ? [supplier.code, supplier.address].filter(Boolean).join(' · ') : 'Supplier'}
               docRef={po.ref}
               docMeta={`Ordered ${po.orderDate}, expected ${po.expectedDelivery}`}
-              caption={<>Status <span className="font-medium text-foreground">{po.status}</span>{po.sourcePR ? <> · raised from {po.sourcePR}</> : null}. Amounts in {po.currency}.</>}
+              caption={<>Status <span className="font-medium text-foreground">{po.status}</span>{po.sourcePR ? <> · raised from {po.sourcePR}</> : null}. Amounts in Malaysian Ringgit (RM).</>}
               lineItems={po.items.map(it => ({ description: it.desc, category: PRODUCT_CATEGORY[it.desc], qty: it.qty, unit: it.unit, unitPrice: it.unitCost }))}
               taxRate={po.taxRate || 0}
               charges={po.shipping ? [{ label: 'Shipping', amount: po.shipping }] : []}
               totalLabel="Grand total"
-              currency={po.currency || 'USD'}
+              formatAmount={money}
             />
           </div>
           {run && (

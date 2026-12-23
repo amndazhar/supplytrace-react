@@ -34,6 +34,10 @@ export type TableBlockProps = {
   charges?: { label: string; amount: number }[];
   totalLabel?: string;
   currency?: string;
+  /** Number-format locale, e.g. "en-MY" so MYR prints as RM10,840.40. */
+  locale?: string;
+  /** Custom amount formatter; overrides currency/locale (keeps amounts identical to the host app). */
+  formatAmount?: (n: number) => string;
   /** Drop the outer section padding/centering when embedded in a page panel. */
   embedded?: boolean;
 };
@@ -78,10 +82,13 @@ export default function TableBlock({
   charges = [],
   totalLabel = "Total Due",
   currency = "USD",
+  locale = "en-US",
+  formatAmount,
   embedded = false,
 }: TableBlockProps) {
-  const fmt = (n: number) =>
-    new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: 2 }).format(n);
+  const fmt =
+    formatAmount ??
+    ((n: number) => new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: 2 }).format(n));
 
   const subtotal = lineItems.reduce((sum, item) => sum + item.qty * item.unitPrice, 0);
   const tax = subtotal * taxRate;

@@ -1,5 +1,9 @@
 import { useEffect } from 'react';
 import { AppProvider, useApp } from './state/AppState.jsx';
+import { AuthProvider, useAuth } from './state/AuthState.jsx';
+import { canAccess } from './lib/access.js';
+import Login from './components/Login.jsx';
+import AccessDenied from './components/AccessDenied.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Topbar from './components/Topbar.jsx';
 import Overview from './workspaces/Overview.jsx';
@@ -42,7 +46,9 @@ function ToastHost() {
 
 function Shell() {
   const { nav } = useApp();
-  const Workspace = WORKSPACES[nav.workspace] || Overview;
+  const { user } = useAuth();
+  const ws = WORKSPACES[nav.workspace] ? nav.workspace : 'overview';
+  const Workspace = WORKSPACES[ws];
   return (
     <>
       <div className="app">
@@ -50,7 +56,7 @@ function Shell() {
         <main>
           <Topbar />
           <div className="content" id="appContent">
-            <Workspace key={nav.renderKey} />
+            {canAccess(user, ws) ? <Workspace key={nav.renderKey} /> : <AccessDenied key={nav.renderKey} workspace={ws} />}
           </div>
         </main>
       </div>
@@ -60,6 +66,13 @@ function Shell() {
   );
 }
 
+function SignedInApp() {
+  const { user } = useAuth();
+  if (!user) return <Login />;
+  // Keyed by user so switching user starts from a fresh navigation state.
+  return <AppProvider key={user.name}><Shell /></AppProvider>;
+}
+
 export default function App() {
-  return <AppProvider><Shell /></AppProvider>;
+  return <AuthProvider><SignedInApp /></AuthProvider>;
 }
