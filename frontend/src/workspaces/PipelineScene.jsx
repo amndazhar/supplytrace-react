@@ -113,35 +113,26 @@ function PurchaseOrderArt() {
   );
 }
 
-function ShippingArt() {
+// Lorry carrying the goods, with the supplier's delivery order (DO) travelling on the container.
+function ShippingDeliveryArt() {
   const box = iso(84, 82, 52, 24, 32);           // container
   const cab = iso(84 - 34 * C, 82 + 34 * S, 16, 24, 24); // cab in front (towards the viewer)
   const wheels = [[box, 0.2], [box, 0.75], [cab, 0.5]];
+  const note = box.right;
   return (
     <g className="float delay">
       <Box b={box} />
-      {[0.25, 0.42, 0.58, 0.75].map(u => <path key={u} d={seg(box.right, u, 0.14, u, 0.86)} stroke="#9ba2a6" strokeWidth="2" />)}
+      {[0.12, 0.24].map(u => <path key={u} d={seg(note, u, 0.14, u, 0.86)} stroke="#9ba2a6" strokeWidth="2" />)}
       <path d={seg(box.top, 0, 0, 1, 0)} stroke="#F74B01" strokeWidth="2.2" />
+      {/* DO slip on the container side */}
+      <path d={quad(note, [0.36, 0.14], [0.92, 0.82])} fill="#fff" stroke="#34383b" strokeWidth="1.2" />
+      <text transform={onRight(note(0.44, 0.42))} fontSize="9" fontWeight="850" fill="#F74B01">DO</text>
+      <path d={seg(note, 0.44, 0.55, 0.86, 0.55)} stroke="#a4aaad" strokeWidth="1.6" />
+      <path d={seg(note, 0.44, 0.68, 0.78, 0.68)} stroke="#a4aaad" strokeWidth="1.6" />
       <Box b={cab} />
       <path d={quad(cab.left, [0.15, 0.12], [0.85, 0.5])} fill="#9fc3e8" stroke="#34383b" strokeWidth="1.2" />
       <path d={seg(cab.right, 0.1, 0.62, 0.9, 0.62)} stroke="#F74B01" strokeWidth="2" />
       {wheels.map(([b, u], i) => { const p = b.right(u, 1); return <g key={i}><circle cx={p[0]} cy={p[1] + 1} r="5" fill="#34383b" /><circle cx={p[0]} cy={p[1] + 1} r="2" fill="#c9ced1" /></g>; })}
-    </g>
-  );
-}
-
-function DeliveryOrderArt() {
-  const box = iso(76, 86, 44, 36, 34);
-  const note = box.right;
-  return (
-    <g className="float">
-      <Box b={box} cls="carton" />
-      <path d={seg(box.top, 0.5, 0, 0.5, 1)} stroke="#F74B01" strokeWidth="4" />
-      <path d={seg(box.left, 1, 0, 1, 0.35)} stroke="#F74B01" strokeWidth="4" />
-      <path d={quad(note, [0.4, 0.18], [0.92, 0.72])} fill="#fff" stroke="#34383b" strokeWidth="1.2" />
-      <text transform={onRight(note(0.47, 0.42))} fontSize="9" fontWeight="850" fill="#F74B01">DO</text>
-      <path d={seg(note, 0.47, 0.52, 0.85, 0.52)} stroke="#a4aaad" strokeWidth="1.6" />
-      <path d={seg(note, 0.47, 0.62, 0.78, 0.62)} stroke="#a4aaad" strokeWidth="1.6" />
     </g>
   );
 }
@@ -226,12 +217,12 @@ function ReplenishmentArt() {
 
 // Tile centres are (x + 75, y + 55) of each stage's translate().
 const POS = {
-  budget_request: [75, 115], budget_approval: [215, 45], purchase_order: [385, 115], shipping: [555, 45],
-  delivery_order: [725, 115], receiving: [780, 280], storage: [560, 335], replenishment: [330, 290],
+  budget_request: [75, 115], budget_approval: [215, 45], purchase_order: [385, 115], shipping: [620, 60],
+  receiving: [780, 280], storage: [560, 335], replenishment: [330, 290],
 };
 const centre = k => [POS[k][0] + 75, POS[k][1] + 55];
-// Main line: only an approved request becomes a purchase order.
-const MAIN = ['budget_request', 'budget_approval', 'purchase_order', 'shipping', 'delivery_order', 'receiving'];
+// Main line: only an approved request becomes a purchase order. Shipping & delivery is one stage — the DO travels with the goods.
+const MAIN = ['budget_request', 'budget_approval', 'purchase_order', 'shipping', 'receiving'];
 // Extra bends on the way into a stage, so a line doesn't cut through a label or illustration.
 const VIA = { receiving: [[885, 205]], replenishment: [[700, 300]] };
 const pathThrough = keys => 'M' + keys.map((k, i) => [...(i > 0 && VIA[k] ? VIA[k].map(P) : []), P(centre(k))].join(' L')).join(' L');
@@ -273,7 +264,7 @@ export default function PipelineScene({ data, selected, onSelect, tooltip }) {
   return (
     <>
       <div className="stage-tooltip" id="tooltip"><b>{tooltip.title}</b><span>{tooltip.sub}</span></div>
-      <svg className="scene" viewBox="0 0 1000 505" role="img" aria-label="Isometric procurement pipeline: budget request goes to budget approval; rejected requests return to be resubmitted, approved requests become a purchase order, then shipping, delivery order, receiving and GRN, and finally either warehouse storage or replenishment">
+      <svg className="scene" viewBox="0 0 1000 505" role="img" aria-label="Isometric procurement pipeline: budget request goes to budget approval; rejected requests return to be resubmitted, approved requests become a purchase order, then shipping and delivery (the supplier's delivery order arrives with the goods), receiving and GRN, and finally either warehouse storage or replenishment">
         <defs>
           <filter id="shadow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="5" /></filter>
           <linearGradient id="orangeGrad" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#ff8a52" /><stop offset="1" stopColor="#F74B01" /></linearGradient>
@@ -326,11 +317,11 @@ export default function PipelineScene({ data, selected, onSelect, tooltip }) {
             {src.direct > 0 && src.untraced > 0 && '  '}
             {src.untraced > 0 && <tspan className="no">✕ {src.untraced} untraced</tspan>}
           </> : null}><PurchaseOrderArt /></Stage>
-        <Stage k="shipping" {...sp} name="SHIPPING" count={`${g('shipping').count} in transit`}><ShippingArt /></Stage>
-        <Stage k="delivery_order" {...sp} name="DELIVERY ORDER" count={`${g('delivery_order').count} expected`}><DeliveryOrderArt /></Stage>
-        <Stage k="receiving" {...sp} name="RECEIVING + GRN" count={`${g('receiving').count} to verify`}><ReceivingArt /></Stage>
+        <Stage k="shipping" {...sp} name="SHIPPING & DELIVERY" count={`${g('shipping').onTheWay || 0} on the way`}
+          count2={g('shipping').atDock > 0 ? <tspan className="warn">{g('shipping').atDock} at dock · DO to check</tspan> : null}><ShippingDeliveryArt /></Stage>
+        <Stage k="receiving" {...sp} name="RECEIVING + GRN" count={`${g('receiving').count} to count & receive`}><ReceivingArt /></Stage>
         <Stage k="storage" {...sp} name="WAREHOUSE STORAGE" count={`${g('storage').count} stored`}><StorageArt /></Stage>
-        <Stage k="replenishment" {...sp} name="REPLENISHMENT" count={`${g('replenishment').count} actions`}><ReplenishmentArt /></Stage>
+        <Stage k="replenishment" {...sp} name="REPLENISHMENT" count={`${g('replenishment').count} to reorder`}><ReplenishmentArt /></Stage>
 
         <g transform="translate(40 470)"><circle cx="7" cy="0" r="4" fill="#F74B01" /><text x="18" y="3" fontSize="9" fill="#777">{EXCEPTIONS.filter(e => e.status !== 'Resolved').length} exceptions need attention</text></g>
       </svg>

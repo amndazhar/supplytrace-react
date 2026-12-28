@@ -1,4 +1,4 @@
-import { PRODUCTS, findSupplier, lineTotal, money, poSource, poStage, poTotals, prTotal } from '@shared/data.js';
+import { PRODUCTS, findSupplier, lineTotal, money, poSource, poStage, poTotals, prTotal, runPending } from '@shared/data.js';
 import { useApp } from '../state/AppState.jsx';
 import { DetailHead } from '../components/ui.jsx';
 import { Card, Fact, Facts, Journey, KeyRows, NextStep } from '../components/DetailKit.jsx';
@@ -41,7 +41,7 @@ function poSteps(po, j) {
 
   const doStep = closed || idx >= 3 ? { label: 'DO verified', sub: d ? d.ref : '—', state: 'done' }
     : idx === 2 ? { label: 'DO check', sub: d ? d.verification : '—', state: d?.tone === 'bad' ? 'returned' : 'current' }
-    : { label: 'Delivery order', sub: 'On arrival', state: 'upcoming' };
+    : { label: 'Delivery order', sub: 'Arrives with goods', state: 'upcoming' };
 
   const received = closed || idx === 4 ? { label: 'Received', sub: g ? g.ref : 'GRN posted', state: 'done' }
     : idx === 3 ? (held
@@ -50,17 +50,37 @@ function poSteps(po, j) {
     : { label: 'Receiving + GRN', sub: 'After DO check', state: 'upcoming' };
 
   const stored = idx === 4 || closed
-    ? { label: closed ? 'Completed' : 'Put away', sub: closed ? 'PO closed' : (j.bins.join(', ') || 'In storage'), state: 'done' }
+    ? { label: 'Put away', sub: j.bins.join(', ') || 'In storage', state: 'done' }
     : idx === 3 && g ? { label: 'Put away', sub: 'To a warehouse bin', state: held ? 'upcoming' : 'current' }
     : { label: 'Put away', sub: '—', state: 'upcoming' };
 
-  return [source, approval, shipped, doStep, received, stored];
+  return [source, approval, shipped, doStep, received, stored, invoiceStep(po, j.run, idx)];
+}
+
+/** Last step: the supplier's invoice is matched against PO + GRN (3-way match) before payment. */
+function invoiceStep(po, run, idx) {
+  const closed = po.status === 'Closed';
+  if (runPending(run)) return { label: 'Invoice match', sub: 'After GRN', state: 'upcoming' };
+  if (run.status === 'Clear') return closed
+    ? { label: 'Invoice matched · Paid', sub: run.ref, state: 'done' }
+    : { label: 'Invoice matched', sub: 'OK to pay', state: 'done' };
+  const n = run.exceptions.length;
+  // An invoice can arrive before the goods (early invoice) — then it waits rather than blocks.
+  const goodsIn = closed || idx >= 3;
+  return { label: 'Invoice on hold', sub: n ? `${n} exception${n === 1 ? '' : 's'} · ${run.ref}` : `Price mismatch · ${run.ref}`, state: goodsIn ? 'blocked' : 'returned' };
 }
 
 function nextStep(po, j) {
   if (po.status === 'Pending Review') return { tone: 'warn', text: 'Review and confirm the header and line items extracted from the supplier document.' };
   if (po.status === 'Pending Approval') return { tone: 'warn', text: 'Awaiting PO approval — it cannot be sent to the supplier until approved.' };
-  if (po.status === 'Closed') return null;
+  if (po.status === 'Closed') {
+    const r = j.run;
+    if (r && !runPending(r) && r.status !== 'Clear') {
+      const n = r.exceptions.length;
+      return { tone: 'bad', text: `Resolve invoice discrepancies before payment${n ? ` (${n} exception${n === 1 ? '' : 's'})` : ''} — see the reconciliation below.` };
+    }
+    return null;
+  }
   if (j.next && j.next !== 'Complete') return { tone: j.openExceptions.length ? 'bad' : 'info', text: `${j.next}. ${j.status}.` };
   const idx = STAGE_INDEX[poStage(po).key];
   if (idx === 0) return { tone: 'info', text: `Waiting for ${po.supplier} to dispatch — expected ${po.expectedDelivery}.` };
@@ -191,7 +211,8 @@ function SupplierCard({ po }) {
 
 function ReconciliationCard({ run }) {
   return (
-    <Card wide title="Reconciliation · PO vs delivery order vs GRN" aside={<span className={`status ${run.status === 'Clear' ? 'good' : run.status === 'Awaiting Delivery' ? 'warn' : 'bad'}`}>{run.status}</span>}>
+    <Card wide title="Reconciliation · PO vs delivery order vs GRN" aside={<span className={`status ${run.status === 'Clear' ? 'good' : runPending(run) ? 'warn' : 'bad'}`}>{run.status}</span>}>
+      {run.lines.length === 0 ? <p className="prd-empty">{run.totalsNote || 'Runs once the goods are received.'}</p> : <>
       <div className="table-scroll prd-items">
         <table className="data-table">
           <thead><tr><th>Item</th><th style={{ textAlign: 'right' }}>PO</th><th style={{ textAlign: 'right' }}>DO</th><th style={{ textAlign: 'right' }}>GRN</th><th>Result</th></tr></thead>
@@ -206,7 +227,9 @@ function ReconciliationCard({ run }) {
           </tbody>
         </table>
       </div>
-      <p className="prd-foot">{run.ref} · {run.date}</p>
+      {run.totalsNote && <p className="prd-foot">{run.totalsNote}</p>}
+      </>}
+      <p className="prd-foot">{run.ref}{run.date ? ` · ${run.date}` : ' · not run yet'}</p>
     </Card>
   );
 }

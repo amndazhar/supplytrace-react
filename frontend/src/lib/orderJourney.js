@@ -4,7 +4,7 @@
    reconciliation runs, stock issues) — nothing is invented. */
 import {
   DELIVERY_ORDERS, EXCEPTIONS, GRNS, POS, PRODUCTS, RECONCILIATION_RUNS, SHIPMENTS,
-  findDO, findGRN, findRunByPO, findShipment, money, poTotals, productQuarantined, receivingQueue, putawayQueue,
+  findDO, findGRN, findRunByPO, findShipment, runPending, money, poTotals, productQuarantined, receivingQueue, putawayQueue,
 } from '@shared/data.js';
 import { whOverallStats } from './warehouse.js';
 
@@ -41,7 +41,7 @@ export function orderJourney(po) {
     const n = Math.max(openExceptions.length, g.totals.unresolved);
     return { ...base, inWarehouse: true, stage: 2, status: `${n} item${n === 1 ? '' : 's'} held for exception review`, next: 'Resolve the open exception' + (openExceptions.length === 1 ? '' : 's') };
   }
-  if (run && run.status !== 'Clear' && run.status !== 'Awaiting Delivery') {
+  if (run && run.status !== 'Clear' && !runPending(run)) {
     return { ...base, inWarehouse: true, stage: 3, status: `Reconciliation: ${run.status}`, next: 'Resolve reconciliation discrepancies' };
   }
   const issued = issues.filter(i => !isAwaiting(i));

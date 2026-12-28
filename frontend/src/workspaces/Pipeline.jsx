@@ -10,14 +10,14 @@ import PipelineScene from './PipelineScene.jsx';
 import PRDetail from './PRDetail.jsx';
 
 const STAGE_META = {
-  budget_request: { label: 'Budget request' },
-  budget_approval: { label: 'Budget approval' },
-  purchase_order: { label: 'Purchase orders' },
-  shipping: { label: 'Shipping' },
-  delivery_order: { label: 'Delivery orders' },
-  receiving: { label: 'Receiving and GRN' },
-  storage: { label: 'Warehouse storage' },
-  replenishment: { label: 'Replenishment' },
+  // hint: what happens at this stage in real life, in one line.
+  budget_request: { label: 'Budget request', hint: 'Someone asks to buy something and says why. It needs budget approval first.' },
+  budget_approval: { label: 'Budget approval', hint: 'A manager approves or rejects the spend. Only approved requests become purchase orders.' },
+  purchase_order: { label: 'Purchase orders', hint: 'The PO has been sent to the supplier — waiting for them to dispatch.' },
+  shipping: { label: 'Shipping & delivery', hint: 'The supplier dispatches the goods with a delivery order (DO). When they arrive, check the DO against the PO at the dock before receiving.' },
+  receiving: { label: 'Receiving and GRN', hint: 'Count and scan what arrived. The GRN records what was accepted — even if some is short or damaged.' },
+  storage: { label: 'Warehouse storage', hint: 'Accepted stock is put away to bins and available to use.' },
+  replenishment: { label: 'Replenishment', hint: 'Stock is running low — raise a budget request to reorder.' },
 };
 
 const titleFor = scope => scope === 'all' ? 'End-to-end operational flow' : scope + ' · Supplier pipeline';
@@ -196,44 +196,43 @@ const PoRefCell = ({ po }) => {
 };
 const supplierFilter = { label: 'Supplier', value: r => r.po.supplier };
 
-function ShippingRecords({ pos }) {
-  const { actions } = useApp();
-  const rows = pos.map(x => ({ po: x.po, shp: x.po.linked?.shipment ? findShipment(x.po.linked.shipment) : null }));
-  return (
-    <RecordsTable
-      rows={rows} rowKey={r => r.po.ref}
-      onOpen={r => (r.shp ? actions.navigateToShipment(r.shp.ref) : actions.navigateToPO(r.po.ref))}
-      searchPlaceholder="Search shipment, PO, supplier or tracking…"
-      filters={[supplierFilter, { label: 'Status', plural: 'statuses', value: r => r.shp?.status }]}
-      columns={[
-        { label: 'Shipment', value: r => r.shp?.ref, render: r => <b>{r.shp?.ref || '—'}</b> },
-        { label: 'Purchase order', value: r => r.po.ref, render: r => <PoRefCell po={r.po} /> },
-        { label: 'Supplier', value: r => r.po.supplier },
-        { label: 'Tracking', value: r => r.shp?.tracking },
-        { label: 'ETA', value: r => r.shp?.date },
-        { label: 'Status', value: r => r.shp?.status, render: r => <StatusPill value={r.shp?.status} /> },
-      ]}
-    />
-  );
+// Where a shipment is: on the way, or arrived at the dock with its DO waiting to be checked.
+// The shipment's own status decides where the goods are; a DO can arrive by email before the lorry.
+function whereNow(shp, d) {
+  if (shp?.status === 'Delivered') {
+    if (d && d.extraction !== 'Completed') return { text: 'At dock — reading DO', tone: 'warn', group: 'At the dock' };
+    return { text: 'At dock — DO to check', tone: d?.tone === 'bad' ? 'bad' : 'warn', group: 'At the dock' };
+  }
+  if (shp?.tone === 'bad') return { text: shp.status || 'Delayed', tone: 'bad', group: 'On the way' };
+  return { text: d ? 'On the way — DO sent ahead' : 'On the way', tone: 'info', group: 'On the way' };
 }
 
-function DeliveryOrderRecords({ pos }) {
+/** Shipping & delivery: one row per order on its way or just arrived — the DO travels with the goods. */
+function ShippingDeliveryRecords({ pos }) {
   const { actions } = useApp();
-  const rows = pos.map(x => ({ po: x.po, d: x.po.linked?.do ? findDO(x.po.linked.do) : null }));
+  const rows = pos.map(x => {
+    const shp = x.po.linked?.shipment ? findShipment(x.po.linked.shipment) : null;
+    const d = x.po.linked?.do ? findDO(x.po.linked.do) : null;
+    return { po: x.po, shp, d, where: whereNow(shp, d) };
+  });
   return (
     <RecordsTable
       rows={rows} rowKey={r => r.po.ref}
-      onOpen={r => (r.d ? actions.navigateToDO(r.d.ref) : actions.navigateToPO(r.po.ref))}
-      searchPlaceholder="Search delivery order, PO or supplier…"
-      filters={[supplierFilter, { label: 'Verification', plural: 'verification states', value: r => r.d?.verification }]}
+      // Arrived → the DO page (where it gets checked); still travelling → the shipment tracking page.
+      onOpen={r => (r.d ? actions.navigateToDO(r.d.ref) : r.shp ? actions.navigateToShipment(r.shp.ref) : actions.navigateToPO(r.po.ref))}
+      defaultSort={{ label: 'Where', dir: 'asc' }}
+      searchPlaceholder="Search shipment, DO, PO, supplier or tracking…"
+      filters={[supplierFilter, { label: 'Where', plural: 'locations', value: r => r.where.group }]}
       columns={[
-        { label: 'Delivery order', value: r => r.d?.ref, render: r => <b>{r.d?.ref || '—'}</b> },
+        { label: 'Shipment', value: r => `${r.shp?.ref || ''} ${r.shp?.tracking || ''}`, render: r => <><b>{r.shp?.ref || '—'}</b>{r.shp?.tracking && <small className="rec-kind">{r.shp.tracking}</small>}</> },
+        { label: 'Delivery order', value: r => r.d?.ref || '', render: r => (r.d ? <b>{r.d.ref}</b> : <span className="rec-sub muted">Comes with the goods</span>) },
         { label: 'Purchase order', value: r => r.po.ref, render: r => <PoRefCell po={r.po} /> },
         { label: 'Supplier', value: r => r.po.supplier },
-        { label: 'Lines matched', value: r => r.d?.summary ? r.d.summary.matched / r.d.summary.total : null, type: 'number', right: true,
-          render: r => r.d?.summary ? `${r.d.summary.matched} / ${r.d.summary.total}` : '—' },
-        { label: 'Date', value: r => r.d?.date, type: 'date' },
-        { label: 'Verification', value: r => r.d?.verification, render: r => <StatusPill value={r.d?.verification} /> },
+        // "At …" sorts before "On …", so arrivals needing a check come first.
+        { label: 'Where', value: r => r.where.text, render: r => <span className={`status ${r.where.tone}`}>{r.where.text}</span> },
+        { label: 'ETA / arrived', value: r => r.shp?.date, render: r => <span className="rec-sub">{r.shp?.date || '—'}</span> },
+        { label: 'DO lines matched', value: r => (r.d?.summary && r.d.extraction === 'Completed' ? r.d.summary.matched / r.d.summary.total : null), type: 'number', right: true,
+          render: r => (r.d?.summary && r.d.extraction === 'Completed' ? `${r.d.summary.matched} / ${r.d.summary.total}` : '—') },
       ]}
     />
   );
@@ -250,11 +249,14 @@ function ReceivingRecords({ pos }) {
   return (
     <RecordsTable
       rows={rows} rowKey={r => r.po.ref}
-      onOpen={r => (r.g ? actions.navigateToGRN(r.g.ref) : r.d ? actions.navigateToDO(r.d.ref) : actions.navigateToPO(r.po.ref))}
+      // Received → the GRN; arrived with a verified DO → the scan & count session; otherwise the DO.
+      onOpen={r => (r.g ? actions.navigateToGRN(r.g.ref)
+        : r.d && r.d.verification === 'Verified' && findShipment(r.d.shipment)?.status === 'Delivered' ? actions.navigateToReceivingSession(r.d.ref)
+        : r.d ? actions.navigateToDO(r.d.ref) : actions.navigateToPO(r.po.ref))}
       searchPlaceholder="Search GRN, PO or supplier…"
       filters={[supplierFilter, { label: 'Record', plural: 'record types', value: r => r.kind }]}
       columns={[
-        { label: 'Record', value: r => r.g?.ref || r.d?.ref, render: r => <><b>{r.g?.ref || r.d?.ref || '—'}</b><small className="rec-kind">{r.g ? 'Goods received note' : 'Awaiting receiving'}</small></> },
+        { label: 'Record', value: r => r.g?.ref || r.d?.ref, render: r => <><b>{r.g?.ref || r.d?.ref || '—'}</b><small className="rec-kind">{r.g ? 'Goods received note' : 'Ready to scan & count'}</small></> },
         { label: 'Purchase order', value: r => r.po.ref, render: r => <PoRefCell po={r.po} /> },
         { label: 'Supplier', value: r => r.po.supplier },
         { label: 'Received', value: r => r.g?.date, render: r => r.g?.date || '—' },
@@ -359,8 +361,7 @@ function StageRecords({ stageKey, scope }) {
   }
   if (!stage.pos || stage.pos.length === 0) return <EmptyState>No records currently in this stage.</EmptyState>;
   // Each stage opens its own record: shipment, delivery order or GRN — not the PO.
-  if (stageKey === 'shipping') return <ShippingRecords pos={stage.pos} />;
-  if (stageKey === 'delivery_order') return <DeliveryOrderRecords pos={stage.pos} />;
+  if (stageKey === 'shipping') return <ShippingDeliveryRecords pos={stage.pos} />;
   if (stageKey === 'receiving') return <ReceivingRecords pos={stage.pos} />;
   if (stageKey === 'storage') return <StorageRecords pos={stage.pos} />;
   const hasDetail = stage.pos.some(x => x.sub);
@@ -419,7 +420,8 @@ function NewPrDrawer() {
 function PipelineMain() {
   const { nav, actions } = useApp();
   const scope = nav.pipelineScope;
-  const openStage = nav.pipelineOpenStage;
+  // 'delivery_order' was merged into 'shipping' (Shipping & delivery) — keep old saved sessions working.
+  const openStage = nav.pipelineOpenStage === 'delivery_order' ? 'shipping' : nav.pipelineOpenStage;
   const [selected, setSelected] = useState(openStage || 'purchase_order');
   const [detailOpen, setDetailOpen] = useState(!!openStage);
   const [tooltipFromSelect, setTooltipFromSelect] = useState(!!openStage);
@@ -485,7 +487,7 @@ function PipelineMain() {
         <section className="pipeline-card stage-details" ref={detailRef} aria-live="polite">
           <div className="detail-view" id="detailView" style={{ display: 'block' }}>
             <div className="detail-top">
-              <div><h3 id="detailTitle">{meta.label}</h3><p id="detailDesc">Records currently in this stage{scope === 'all' ? '' : ` · ${scope}`} · select another stage above to compare</p></div>
+              <div><h3 id="detailTitle">{meta.label}</h3><p id="detailDesc">{meta.hint || 'Records currently in this stage'}{scope === 'all' ? '' : ` · ${scope}`}</p></div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 {storage
                   ? <span className="status good">{storage.rows.length} item{storage.rows.length === 1 ? '' : 's'} stored</span>

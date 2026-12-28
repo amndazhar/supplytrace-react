@@ -1,8 +1,9 @@
-import { EXCEPTIONS, GRNS, RECONCILIATION_RUNS, findException, findGRN, money, putawayQueue, receivingQueue } from '@shared/data.js';
+import { EXCEPTIONS, GRNS, RECONCILIATION_RUNS, findDO, findException, findGRN, money, putawayQueue, receivingQueue } from '@shared/data.js';
 import { useApp } from '../state/AppState.jsx';
 import { Chevron, DetailHead, EmptyState, Metric, PageHead, TabRow } from '../components/ui.jsx';
 import { statusToneClass } from '../lib/metrics.js';
 import GRNDetail from './GRNDetail.jsx';
+import ReceivingSession from './ReceivingSession.jsx';
 
 const exceptionTone = e => e.severity === 'Critical' ? 'bad' : e.status === 'Resolved' ? 'good' : 'warn';
 
@@ -11,7 +12,7 @@ function ReceivingQueue() {
   const q = receivingQueue();
   if (q.length === 0) return <EmptyState>Nothing waiting on physical receiving.</EmptyState>;
   const open = (it) => {
-    if (it.receivable) return actions.showToast(`Opening receiving workspace for ${it.po}...`);
+    if (it.receivable) return actions.navigateToReceivingSession(it.doRef);
     if (it.reviewHref && it.reviewHref.includes('do-verification')) return actions.navigateToDOVerify(it.doRef);
     actions.showToast('DO still processing');
   };
@@ -133,6 +134,8 @@ export default function Receiving() {
   if (g) return <GRNDetail g={g} />;
   const e = nav.exceptionDetailRef ? findException(nav.exceptionDetailRef) : null;
   if (e) return <ExceptionDetail e={e} />;
+  const session = nav.recvSessionRef ? findDO(nav.recvSessionRef) : null;
+  if (session) return <ReceivingSession d={session} />;
   const tab = nav.recvTab;
   return (
     <>

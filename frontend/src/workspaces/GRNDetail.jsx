@@ -8,7 +8,8 @@ import { Card } from '../components/DetailKit.jsx';
    one summary line → one table (ordered / shipped / received / issue) → exceptions + where stock went
    → history tucked away. Only the cell that is wrong gets highlighted. */
 
-const norm = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+// Ignore case and punctuation: the catalogue says "Washers, Zinc 10mm" where the PO says "Washers Zinc 10mm".
+const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 // DO lines carry the matched catalogue item as "IN-00231 · M8 Hex Bolts (100-pack)".
 const doName = l => (l.match ? l.match.split(' · ').slice(1).join(' · ').replace(/\s*\(ordered\)$/, '') : '') || l.desc;
 const qty = (n, unit) => (n == null ? '—' : `${Number(n).toLocaleString('en-MY')} ${unit}`.trim());

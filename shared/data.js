@@ -266,14 +266,30 @@ const POS = [
   },
   {
     ref: 'PO-2026-00482', supplier: 'Alpine Industrial Co.', originType: 'internal', sourcePR: 'PR-2026-00248',
-    status: 'Pending Approval', currency: 'MYR',
+    status: 'Open', currency: 'MYR',
     orderDate: 'Nov 3, 2026', expectedDelivery: 'Nov 6, 2026',
-    items: [{ desc: 'Structural fastener assortment per quotation ALP-Q-2291', qty: 1, unit: 'lot', unitCost: 18420 }],
+    // The PR approved the quotation as one lot; the PO itemises it so the supplier's DO can be checked line by line.
+    items: [
+      { desc: 'Steel Anchor Bolts 10mm', qty: 400, unit: 'box', unitCost: 4.50 },
+      { desc: 'Washers Zinc 10mm', qty: 2000, unit: 'box', unitCost: 0.60 },
+      { desc: 'Hex Nuts M10', qty: 1500, unit: 'box', unitCost: 0.80 },
+      { desc: 'Grade 5 Bolts 12mm', qty: 300, unit: 'box', unitCost: 6.00 },
+      { desc: 'Flat Washers 12mm', qty: 600, unit: 'box', unitCost: 1.00 },
+      { desc: 'Threaded Rod 10mm x 1m', qty: 150, unit: 'unit', unitCost: 9.00 },
+      { desc: 'Threaded Rod 12mm x 1m', qty: 100, unit: 'unit', unitCost: 12.00 },
+      { desc: 'Threaded Rod 8mm x 1m', qty: 80, unit: 'unit', unitCost: 7.50 },
+      { desc: 'Cable Clamps 1in', qty: 250, unit: 'box', unitCost: 2.40 },
+      { desc: 'Other fasteners per quotation ALP-Q-2291 (9 lines)', qty: 1, unit: 'lot', unitCost: 8070 },
+    ],
     shipping: 0, taxRate: 0,
     linked: { shipment: 'SHP-2026-0401', do: 'DO-2026-01193' },
     activity: [
       { t: 'Nov 3, 2026, 4:10 PM', e: 'Created from PR-2026-00248' },
       { t: 'Nov 3, 2026, 4:12 PM', e: 'Submitted for approval — exceeds single-approver threshold' },
+      { t: 'Nov 3, 2026, 4:35 PM', e: 'Approved by David Kim' },
+      { t: 'Nov 3, 2026, 4:40 PM', e: 'Issued to Alpine Industrial Co.' },
+      { t: 'Nov 4, 2026, 9:00 AM', e: 'Shipped — SHP-2026-0401' },
+      { t: 'Nov 6, 2026, 10:02 AM', e: 'DO-2026-01193 arrived at the dock with the goods — 4 lines need checking' },
     ],
   },
   {
@@ -462,13 +478,14 @@ const SHIPMENTS = [
       { label: 'Receiving', time: 'Not yet started', state: 'current' },
     ] },
   { ref: 'SHP-2026-0401', po: 'PO-2026-00482', supplier: 'Alpine Industrial Co.', doRef: 'DO-2026-01193',
-    status: 'Delayed', tone: 'bad', date: 'Expected yesterday', tracking: 'AL-TRK-40221',
-    note: 'Carrier reports a customs hold. 3 of 18 DO lines also need identity review before receiving can begin.',
+    // Arrived late after a customs hold; the DO came with the goods and is being checked at the dock.
+    status: 'Delivered', tone: 'warn', date: 'Delivered Nov 6, 10:00 AM — 4 h late', tracking: 'AL-TRK-40221',
+    note: 'Arrived 4 hours late after a customs hold. 4 of 18 DO lines need checking at the dock before receiving can begin.',
     milestones: [
       { label: 'Dispatched', time: 'Nov 4, 2:40 PM', state: 'done' },
-      { label: 'In Transit', time: 'Nov 4 – Nov 6 (expected)', state: 'done' },
-      { label: 'Delivered', time: 'Overdue by 4 hours', state: 'delayed' },
-      { label: 'Receiving', time: 'Blocked — DO verification required', state: 'pending' },
+      { label: 'In Transit', time: 'Nov 4 – Nov 6 (customs hold)', state: 'done' },
+      { label: 'Delivered', time: 'Nov 6, 10:00 AM — 4 h late', state: 'done' },
+      { label: 'Receiving', time: 'Waiting — DO check at the dock', state: 'current' },
     ] },
   { ref: 'SHP-2026-0405', po: 'PO-2026-00410', supplier: 'Brightline Electrical Supply', doRef: 'DO-2026-01180',
     status: 'In Transit', tone: 'info', date: 'Expected tomorrow', tracking: 'BR-TRK-55102',
@@ -610,14 +627,14 @@ const DELIVERY_ORDERS = [
       { t: 'Nov 4, 2026, 9:10 AM', e: 'All lines matched to PO-2026-00371 — verified' },
     ] },
   { ref: 'DO-2026-01165', po: 'PO-2026-00290', supplier: 'Meridian Hardware Supply', shipment: 'SHP-2026-0375',
-    date: 'Oct 24, 2026', extraction: 'Completed', reviewer: 'Sam Tetteh', verification: 'Verified', tone: 'good',
+    date: 'Oct 24, 2026', extraction: 'Completed', reviewer: 'Amaka Obi', verification: 'Verified', tone: 'good',
     summary: { total: 5, matched: 5, ambiguous: 0, conflict: 0 }, hiddenMatched: 4,
     doc: { name: 'Meridian_DO-01165.pdf', pages: 1, confidence: 'High (97%) across all fields' },
     lines: [
       { supplierSku: 'MH-AFK-01', desc: 'Assorted Fasteners Kit', uom: 'kit', match: 'IN-00050 · Assorted Fasteners Kit', ordered: 1200, doQty: 1200, status: 'matched', rationale: 'Exact supplier SKU mapping.' },
     ],
     activity: [
-      { t: 'Oct 24, 2026, 9:40 AM', e: 'Document uploaded by Sam Tetteh' },
+      { t: 'Oct 24, 2026, 9:40 AM', e: 'Document uploaded by Amaka Obi' },
       { t: 'Oct 24, 2026, 9:41 AM', e: 'Classified as Delivery Order (confidence 98%)' },
       { t: 'Oct 24, 2026, 9:42 AM', e: '5 line items extracted' },
       { t: 'Oct 24, 2026, 9:50 AM', e: 'All lines matched to PO-2026-00290 — verified' },
@@ -710,7 +727,7 @@ const GRNS = [
       { t: 'Nov 4, 2:30–2:32 PM', e: '2 putaway movements posted to the stock ledger' },
     ] },
   { ref: 'GRN-2026-00405', po: 'PO-2026-00290', supplier: 'Meridian Hardware Supply', status: 'Posted', tone: 'good',
-    date: 'Oct 24, 2026, 10:05 AM', operator: 'Sam Tetteh', note: '',
+    date: 'Oct 24, 2026, 10:05 AM', operator: 'Amaka Obi', note: '',
     totals: { accepted: 1200, damaged: 0, rejected: 0, missing: 0, excess: 0, unresolved: 0 },
     exceptionRef: null,
     lines: [
@@ -718,7 +735,7 @@ const GRNS = [
     ],
     evidence: [],
     movements: [
-      { product: 'Assorted Fasteners Kit', qty: '1200 kit', from: 'Receiving Dock', to: 'WH1-A-10', type: 'Putaway', actor: 'Sam Tetteh', time: 'Oct 24, 10:20 AM' },
+      { product: 'Assorted Fasteners Kit', qty: '1200 kit', from: 'Receiving Dock', to: 'WH1-A-10', type: 'Putaway', actor: 'Amaka Obi', time: 'Oct 24, 10:20 AM' },
     ],
     activity: [
       { t: 'Oct 24, 10:05 AM', e: 'GRN-2026-00405 created from submitted receiving session' },
@@ -783,6 +800,11 @@ function receivingQueue(){
         return { po: po.ref, doRef, supplier: po.supplier, eta, verification: d.verification, vtone: d.tone, receivable: false,
           blockedNote: `Resolve ${unresolved} ambiguous/conflicting line${unresolved === 1 ? '' : 's'} in DO verification before receiving.`, reviewHref: `do-verification.html?ref=${d.ref}` };
       }
+      // A verified DO isn't enough on its own — the goods must actually be at the dock (a DO can be emailed ahead).
+      if (!shp || shp.status !== 'Delivered') {
+        return { po: po.ref, doRef, supplier: po.supplier, eta, verification: d.verification, vtone: 'info', receivable: false,
+          blockedNote: 'Still on the way — receive once it arrives at the dock.', reviewHref: `shipment-detail.html?ref=${shp ? shp.ref : ''}` };
+      }
       return { po: po.ref, doRef, supplier: po.supplier, eta, verification: d.verification, vtone: d.tone, receivable: true, href: 'receiving-workspace.html' };
     });
 }
@@ -790,13 +812,82 @@ function receivingQueue(){
 // Another computed view, same reasoning as receivingQueue() — accepted GRN lines that
 // don't yet have a 'Putaway' movement recorded against them. Quarantined lines are a
 // different disposition, not a putaway task, so they're excluded rather than listed here.
+/* Post a GRN from a submitted receiving session (Warehouse Operator).
+   lines: [{ name, sku, unit, expected, counted, damaged, note, notOnPO? }]
+   The GRN records what was physically accepted — shortages, damage and extras become exceptions. */
+function nowStamp(){
+  return new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+function postGRN({ doRef, operator, lines }){
+  const d = findDO(doRef);
+  const po = findPO(d.po);
+  const num = Math.max(...GRNS.map(g => parseInt(g.ref.split('-')[2], 10))) + 1;
+  const ref = `GRN-2026-${String(num).padStart(5, '0')}`;
+  const at = nowStamp();
+  const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const unitCost = name => { const it = (po.items || []).find(i => norm(i.desc) === norm(name)); return it ? it.unitCost : 0; };
+
+  const grnLines = lines.map(l => {
+    const damaged = Math.min(l.damaged || 0, l.counted);
+    const accepted = l.notOnPO ? 0 : Math.min(l.counted - damaged, l.expected);
+    const short = l.notOnPO ? 0 : Math.max(0, l.expected - l.counted);
+    const excess = l.notOnPO ? 0 : Math.max(0, l.counted - l.expected);
+    const status = l.notOnPO ? 'Not on PO'
+      : short ? `Short by ${short} ${l.unit}` : excess ? `Excess by ${excess} ${l.unit}` : damaged ? `${damaged} ${l.unit} damaged` : 'Matched';
+    return { name: l.name, sku: l.sku || null, unit: l.unit, expected: l.notOnPO ? 0 : l.expected, accepted,
+      damaged, rejected: l.notOnPO ? l.counted : 0, status, note: l.note || '', _short: short, _excess: excess };
+  });
+
+  // One exception per kind of problem, valued at the PO unit price.
+  const newEx = [];
+  const exNum = () => Math.max(...EXCEPTIONS.map(e => parseInt(e.ref.split('-')[2], 10))) + 1 + newEx.length;
+  const raise = (category, severity, expectedValue, actualValue, impact, text) => {
+    const ex = { ref: `EXC-2026-${String(exNum()).padStart(4, '0')}`, category, severity, status: 'Open', po: po.ref, supplier: po.supplier, grn: ref,
+      expectedValue, actualValue, financialImpact: Math.round(impact * 100) / 100, financialLabel: 'Potential credit owed', assignedTo: null,
+      openedAt: at, resolvedAt: null, notes: [{ author: 'System', time: at, text: `Auto-created from receiving session by ${operator} — ${text}` }],
+      disputeRef: null, disputeStatus: null, supplierResponses: [], resolution: null };
+    newEx.push(ex);
+  };
+  const sum = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
+  const shorts = grnLines.filter(l => l._short), dmg = grnLines.filter(l => l.damaged), extra = grnLines.filter(l => l.status === 'Not on PO'), over = grnLines.filter(l => l._excess);
+  if (shorts.length) raise('Quantity Mismatch (Short)', 'Medium', shorts.map(l => `${l.expected} ${l.unit} ${l.name}`).join('; '), shorts.map(l => `${l.expected - l._short} ${l.unit} counted`).join('; '), sum(shorts, l => l._short * unitCost(l.name)), `${shorts.length} line${shorts.length === 1 ? '' : 's'} short against the delivery order.`);
+  if (dmg.length) raise('Damaged on Arrival', 'Medium', 'Goods in good condition', dmg.map(l => `${l.damaged} ${l.unit} ${l.name} damaged`).join('; '), sum(dmg, l => l.damaged * unitCost(l.name)), 'damaged goods moved to quarantine.');
+  if (over.length) raise('Quantity Mismatch (Excess)', 'Low', over.map(l => `${l.expected} ${l.unit} ${l.name}`).join('; '), over.map(l => `${l.expected + l._excess} ${l.unit} counted`).join('; '), 0, 'more delivered than ordered — excess held for a supplier decision.');
+  if (extra.length) raise('Item Not on PO', 'High', 'Only PO items', extra.map(l => `${l.rejected} × ${l.name}`).join('; '), 0, 'unrecognised items set aside for review.');
+  EXCEPTIONS.push(...newEx);
+
+  const totals = {
+    accepted: sum(grnLines, l => l.accepted), damaged: sum(grnLines, l => l.damaged), rejected: sum(grnLines, l => l.rejected),
+    missing: sum(grnLines, l => l._short), excess: sum(grnLines, l => l._excess), unresolved: newEx.length,
+  };
+  grnLines.forEach(l => { delete l._short; delete l._excess; });
+  const g = {
+    ref, po: po.ref, supplier: po.supplier, status: newEx.length ? 'Posted with discrepancies' : 'Posted', tone: newEx.length ? 'warn' : 'good',
+    date: at, operator, note: '', totals, exceptionRef: newEx[0] ? newEx[0].ref : null, lines: grnLines, evidence: [],
+    movements: grnLines.filter(l => l.damaged).map(l => ({ product: l.name, qty: `${l.damaged} ${l.unit}`, from: 'Receiving Dock', to: 'WH1-QUAR-01', type: 'Quarantine', actor: operator, time: at })),
+    activity: [
+      { t: at, e: `${ref} created from receiving session submitted by ${operator}` },
+      ...newEx.map(e => ({ t: at, e: `Exception ${e.ref} auto-created — ${e.category}` })),
+    ],
+  };
+  GRNS.unshift(g);
+  po.linked = { ...po.linked, grn: ref };
+  if (po.status === 'Open') po.status = 'Partially Received';
+  (po.activity = po.activity || []).push({ t: at, e: `${ref} posted by ${operator}${newEx.length ? ` — ${newEx.length} exception${newEx.length === 1 ? '' : 's'} raised` : ''}` });
+  d.activity = [...d.activity, { t: at, e: `Goods received on ${ref} by ${operator}` }];
+  return g;
+}
+
 function putawayQueue(){
   const items = [];
   GRNS.forEach(g => {
     g.lines.forEach(l => {
       if (!l.accepted || l.accepted <= 0) return;
-      const movement = g.movements.find(m => m.product === l.name);
-      if (movement && (movement.type === 'Putaway' || movement.type === 'Quarantine')) return;
+      // Damaged units of a line can go to quarantine while its good units still wait for a bin —
+      // so only a Putaway movement (or a hold) settles the line.
+      const moves = g.movements.filter(m => m.product === l.name);
+      if (moves.some(m => m.type === 'Putaway')) return;
+      const movement = moves.find(m => m.type === 'Held (unposted)');
       items.push({
         grn: g.ref, po: g.po, supplier: g.supplier, product: l.name, sku: l.sku || null, unit: l.unit,
         qty: l.accepted,
@@ -904,7 +995,7 @@ const PRODUCTS = [
     barcode: '8809-MH-AFK01', mappings: [{ supplier: 'Meridian Hardware Supply', supplierSku: 'MH-AFK-01' }],
     reserved: 0, inbound: 0, reorderPoint: 300, safetyStock: 90, avgDailyDemand: 30, leadTimeDays: 7,
     locations: [{ loc: 'WH1-A-10', qty: 1200 }],
-    movements: [{ type: 'Putaway', qty: 1200, from: 'Receiving Dock', to: 'WH1-A-10', ref: 'GRN-2026-00405', refHref: 'grn-detail.html?ref=GRN-2026-00405', actor: 'Sam Tetteh', time: 'Oct 24, 2026, 10:20 AM' }],
+    movements: [{ type: 'Putaway', qty: 1200, from: 'Receiving Dock', to: 'WH1-A-10', ref: 'GRN-2026-00405', refHref: 'grn-detail.html?ref=GRN-2026-00405', actor: 'Amaka Obi', time: 'Oct 24, 2026, 10:20 AM' }],
     issues: [],
     relatedPOs: ['PO-2026-00290'], relatedPRs: ['PR-2026-00140'],
   },
@@ -1060,9 +1151,9 @@ const RECONCILIATION_RUNS = [
   },
   {
     ref: 'RUN-2026-00554', po: 'PO-2026-00482', supplier: 'Alpine Industrial Co.', date: null,
-    status: 'Awaiting Delivery', exceptions: [],
+    status: 'Awaiting Receipt', exceptions: [],
     lines: [],
-    totalsNote: 'No delivery or invoice received yet. Reconciliation will run once goods arrive — the open order is not a discrepancy.',
+    totalsNote: 'Goods arrived with DO-2026-01193; the invoice match runs once receiving posts the GRN. The open order is not a discrepancy.',
   },
   {
     ref: 'RUN-2026-00560', po: 'PO-2026-00490', supplier: 'Meridian Hardware Supply', date: 'Oct 22, 2026',
@@ -1083,6 +1174,8 @@ const RECONCILIATION_RUNS = [
 ];
 function findRun(ref){ return RECONCILIATION_RUNS.find(r => r.ref === ref); }
 function findRunByPO(ref){ return RECONCILIATION_RUNS.find(r => r.po === ref); }
+// A run that hasn't happened yet (goods or GRN still to come) — not a discrepancy.
+function runPending(run){ return !run || /^Awaiting/.test(run.status); }
 function runExceptionCount(run){ return run.exceptions.length; }
 function runFinancialExposure(run){
   const fromExceptions = run.exceptions.reduce((s, ref) => { const e = findException(ref); return s + (e ? e.financialImpact : 0); }, 0);
@@ -1257,8 +1350,22 @@ function poSourceCounts(pos){
 
 const PIPELINE_STAGE_LABELS = {
   budget_request: 'Budget Request', budget_approval: 'Budget Approval', purchase_order: 'Purchase Order',
-  shipping: 'Shipping', delivery_order: 'Delivery Order', receiving: 'Receiving', storage: 'Storage', replenishment: 'Replenishment',
+  shipping: 'Shipping & Delivery', delivery_order: 'Delivery Order', receiving: 'Receiving', storage: 'Storage', replenishment: 'Replenishment',
 };
+
+// Shipping and the DO are one real-world event: the supplier's DO travels with the goods.
+// One pipeline stage, two counts — on the way, and arrived at the dock with a DO to check.
+// Goods are at the dock only once the shipment is delivered — a DO can be emailed ahead of the lorry.
+function shipmentArrived(po){
+  const shp = po.linked && po.linked.shipment ? findShipment(po.linked.shipment) : null;
+  return !!shp && shp.status === 'Delivered';
+}
+function shippingDeliveryStage(b){
+  const pos = [...b.shipping, ...b.delivery_order];
+  const atDock = pos.filter(x => shipmentArrived(x.po)).length;
+  const tone = pos.some(x => x.tone === 'bad') ? 'bad' : atDock ? 'warn' : 'info';
+  return { key: 'shipping', label: PIPELINE_STAGE_LABELS.shipping, count: pos.length, tone, pos, onTheWay: pos.length - atDock, atDock };
+}
 
 function bucketPOsByStage(pos){
   const buckets = { purchase_order: [], shipping: [], delivery_order: [], receiving: [], storage: [] };
@@ -1275,8 +1382,7 @@ function pipelineOverview(){
     { key: 'budget_request', label: PIPELINE_STAGE_LABELS.budget_request, count: PRS.length, tone: 'neutral', pos: [] },
     { key: 'budget_approval', label: PIPELINE_STAGE_LABELS.budget_approval, count: budgetApproval.length, tone: budgetApproval.length > 0 ? 'warn' : 'good', pos: [], ...decided },
     { key: 'purchase_order', label: PIPELINE_STAGE_LABELS.purchase_order, count: b.purchase_order.length, tone: b.purchase_order.some(x => x.tone === 'warn') ? 'warn' : 'good', pos: b.purchase_order },
-    { key: 'shipping', label: PIPELINE_STAGE_LABELS.shipping, count: b.shipping.length, tone: b.shipping.some(x => x.tone === 'bad') ? 'bad' : 'info', pos: b.shipping },
-    { key: 'delivery_order', label: PIPELINE_STAGE_LABELS.delivery_order, count: b.delivery_order.length, tone: b.delivery_order.some(x => x.tone === 'bad') ? 'bad' : 'warn', pos: b.delivery_order },
+    shippingDeliveryStage(b),
     { key: 'receiving', label: PIPELINE_STAGE_LABELS.receiving, count: b.receiving.length, tone: b.receiving.some(x => x.tone === 'bad') ? 'bad' : (b.receiving.length > 0 ? 'warn' : 'good'), pos: b.receiving },
     { key: 'storage', label: PIPELINE_STAGE_LABELS.storage, count: b.storage.length, tone: 'good', pos: b.storage },
     { key: 'replenishment', label: PIPELINE_STAGE_LABELS.replenishment, count: REPLENISHMENT.length, tone: REPLENISHMENT.length > 0 ? 'warn' : 'good', pos: [] },
@@ -1301,8 +1407,7 @@ function supplierPipeline(name){
     { key: 'budget_request', label: PIPELINE_STAGE_LABELS.budget_request, count: prs.length, tone: 'neutral', pos: [] },
     { key: 'budget_approval', label: PIPELINE_STAGE_LABELS.budget_approval, count: budgetApproval.length, tone: budgetApproval.length > 0 ? 'warn' : 'good', pos: [], ...decided },
     { key: 'purchase_order', label: PIPELINE_STAGE_LABELS.purchase_order, count: b.purchase_order.length, tone: b.purchase_order.some(x => x.tone === 'warn') ? 'warn' : 'good', pos: b.purchase_order },
-    { key: 'shipping', label: PIPELINE_STAGE_LABELS.shipping, count: b.shipping.length, tone: b.shipping.some(x => x.tone === 'bad') ? 'bad' : 'info', pos: b.shipping },
-    { key: 'delivery_order', label: PIPELINE_STAGE_LABELS.delivery_order, count: b.delivery_order.length, tone: b.delivery_order.some(x => x.tone === 'bad') ? 'bad' : 'warn', pos: b.delivery_order },
+    shippingDeliveryStage(b),
     { key: 'receiving', label: PIPELINE_STAGE_LABELS.receiving, count: b.receiving.length, tone: b.receiving.some(x => x.tone === 'bad') ? 'bad' : (b.receiving.length > 0 ? 'warn' : 'good'), pos: b.receiving },
     { key: 'storage', label: PIPELINE_STAGE_LABELS.storage, count: b.storage.length, tone: 'good', pos: b.storage },
     { key: 'replenishment', label: PIPELINE_STAGE_LABELS.replenishment, count: REPLENISHMENT.filter(r => { const p = findProduct(r.sku); return p && p.mappings.some(m => m.supplier === name); }).length, tone: 'warn', pos: [] },
@@ -1316,10 +1421,10 @@ export {
   money, lineTotal, sumItems,
   BUDGETS, budgetAvailable, PRS, POS, findPR, findPO, poTotals, prTotal,
   SHIPMENTS, DELIVERY_ORDERS, GRNS, findShipment, findDO, findGRN,
-  supplierShipments, supplierDOs, supplierGRNs, receivingQueue, putawayQueue,
+  supplierShipments, supplierDOs, supplierGRNs, receivingQueue, putawayQueue, postGRN,
   PRODUCTS, findProduct, productOnHand, productQuarantined, productAvailable,
   ROLES, USERS, APPROVAL_RULES, SUPPLIERS, findSupplier, supplierPOs, supplierProducts, supplierExceptions,
-  EXCEPTIONS, findException, RECONCILIATION_RUNS, findRun, findRunByPO, runExceptionCount, runFinancialExposure,
+  EXCEPTIONS, findException, RECONCILIATION_RUNS, findRun, findRunByPO, runPending, runExceptionCount, runFinancialExposure,
   REPLENISHMENT, findReplenishment, tasksForRole,
   poStage, PIPELINE_STAGE_LABELS, bucketPOsByStage, pipelineOverview, supplierPipeline, poSource, poSourceCounts,
 };

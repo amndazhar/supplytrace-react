@@ -15,7 +15,7 @@ const SNAPSHOT_KEYS = [
   'workspace', 'pipelinePRDetailRef', 'pipelineScope', 'pipelineOpenStage',
   'poTab', 'poFilter', 'poDetailRef', 'poSupplierDetailName',
   'shipTab', 'shipDetailRef', 'doDetailRef', 'doVerifyRef', 'doVerifyLines',
-  'recvTab', 'grnDetailRef', 'exceptionDetailRef',
+  'recvTab', 'grnDetailRef', 'exceptionDetailRef', 'recvSessionRef', 'recvSessionLines',
   'invTab', 'productDetailRef',
   'whView', 'whTrackPO',
   'settingsTab',
@@ -26,7 +26,7 @@ const INITIAL_NAV = {
   pipelinePRDetailRef: null,
   poTab: 'list', poFilter: 'All', poDetailRef: null, poSupplierDetailName: null,
   shipTab: 'shipments', shipDetailRef: null, doDetailRef: null, doVerifyRef: null, doVerifyLines: null,
-  recvTab: 'queue', grnDetailRef: null, exceptionDetailRef: null,
+  recvTab: 'queue', grnDetailRef: null, exceptionDetailRef: null, recvSessionRef: null, recvSessionLines: null,
   invTab: 'stock', productDetailRef: null,
   whView: '3d', whTrackPO: null, // Warehouse page: '3d' order journey or 'table'
   settingsTab: 'users',
@@ -75,7 +75,7 @@ const PARENT_OF_DETAIL = {
   pipeline: { pipelinePRDetailRef: null },
   po: { poDetailRef: null, poSupplierDetailName: null },
   shipments: { shipDetailRef: null, doDetailRef: null, doVerifyRef: null, doVerifyLines: null },
-  receiving: { grnDetailRef: null, exceptionDetailRef: null },
+  receiving: { grnDetailRef: null, exceptionDetailRef: null, recvSessionRef: null, recvSessionLines: null },
   inventory: { productDetailRef: null },
 };
 function parentPatch(nav) {
@@ -142,11 +142,13 @@ export function AppProvider({ children }) {
       navigateToDO(ref) { pushNavHistory(); showWorkspace('shipments', { shipTab: 'dos', doDetailRef: ref, shipDetailRef: null, doVerifyRef: null }); },
       navigateToDOVerify(ref) { pushNavHistory(); showWorkspace('shipments', { shipTab: 'dos', doVerifyRef: ref, doVerifyLines: null, shipDetailRef: null, doDetailRef: null }); },
       navigateToDOVerifyLine(doRef, idx) { highlightRef.current = idx; a.navigateToDOVerify(doRef); },
-      navigateToGRN(ref) { pushNavHistory(); showWorkspace('receiving', { recvTab: 'grns', grnDetailRef: ref, exceptionDetailRef: null }); },
-      navigateToException(ref) { pushNavHistory(); showWorkspace('receiving', { recvTab: 'exceptions', exceptionDetailRef: ref, grnDetailRef: null }); },
+      navigateToGRN(ref) { pushNavHistory(); showWorkspace('receiving', { recvTab: 'grns', grnDetailRef: ref, exceptionDetailRef: null, recvSessionRef: null, recvSessionLines: null }); },
+      // Warehouse Operator's scan & count session for a delivery that has arrived with a verified DO.
+      navigateToReceivingSession(doRef) { pushNavHistory(); showWorkspace('receiving', { recvTab: 'queue', recvSessionRef: doRef, recvSessionLines: null, grnDetailRef: null, exceptionDetailRef: null }); },
+      navigateToException(ref) { pushNavHistory(); showWorkspace('receiving', { recvTab: 'exceptions', exceptionDetailRef: ref, grnDetailRef: null, recvSessionRef: null }); },
       navigateToProduct(sku) { pushNavHistory(); showWorkspace('inventory', { invTab: 'stock', productDetailRef: sku }); },
       navigateToWarehouseJourney(poRef) { pushNavHistory(); showWorkspace('warehouse', { whView: '3d', whTrackPO: poRef }); },
-      navigateToPipelineStage(key) { pushNavHistory(); showWorkspace('pipeline', { pipelinePRDetailRef: null, pipelineOpenStage: key }); },
+      navigateToPipelineStage(key) { pushNavHistory(); showWorkspace('pipeline', { pipelinePRDetailRef: null, pipelineOpenStage: key === 'delivery_order' ? 'shipping' : key }); },
 
       // Attention items carry legacy page hrefs (e.g. "exception-detail.html?ref=EX-1"); route them in-app.
       openAttentionItem(it) {
