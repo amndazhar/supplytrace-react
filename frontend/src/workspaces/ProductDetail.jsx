@@ -1,9 +1,8 @@
-import { POS, PRS, findProduct, findReplenishment, findSupplier, money, productAvailable, productOnHand, productQuarantined } from '@shared/data.js';
+import { BUDGETS, POS, PRS, createPR, findProduct, findReplenishment, findSupplier, money, productAvailable, productOnHand, productQuarantined } from '@shared/data.js';
 import { useApp } from '../state/AppState.jsx';
 import { useAuth } from '../state/AuthState.jsx';
 import { DetailHead } from '../components/ui.jsx';
 import { Card, KeyRows } from '../components/DetailKit.jsx';
-import { newPRRef } from '../lib/metrics.js';
 
 /* Product / replenishment detail — answers, in order:
    1. Do I need to reorder, how urgently, and how much?  (recommendation)
@@ -28,17 +27,15 @@ export function useRaiseReplenishmentPR() {
     const p = findProduct(sku);
     const r = findReplenishment(sku);
     const supplier = p.mappings[0]?.supplier || null;
-    const ref = newPRRef();
-    PRS.push({
-      ref, requester: user?.name || 'Unknown', dept: user?.dept || 'Warehouse Ops', fromReplenishment: sku,
+    const res = createPR(user, {
+      dept: BUDGETS[user?.dept] ? user.dept : 'Warehouse Ops', fromReplenishment: sku,
       justification: r ? `Replenishment: ${r.explanation}` : `Replenishment for ${p.name}.`,
       requiredBy: r ? r.suggestedDate : 'TBD', supplier,
       items: [{ desc: p.name, qty: r ? r.suggestedQty : 1, unit: p.unit, unitCost: r ? r.estimatedUnitCost : 0 }],
-      status: 'Pending Approval', submittedAt: 'Just now',
-      approvals: [], attachments: [],
-      activity: [{ t: 'Just now', e: `${ref} raised from the replenishment recommendation by ${user?.name || 'Unknown'}` }, { t: 'Just now', e: 'Submitted for approval' }],
     });
-    actions.showToast(`${ref} raised and sent for approval`);
+    if (!res.ok) { actions.showToast(res.error); return; }
+    res.pr.activity[0].e = `${res.pr.ref} raised from the replenishment recommendation by ${user.name}`;
+    actions.showToast(res.next);
     if (nav.workspace === 'inventory') actions.rerender();
   };
 }

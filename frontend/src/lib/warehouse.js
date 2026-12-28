@@ -2,13 +2,18 @@
 import { PRODUCTS } from '@shared/data.js';
 
 export const WH_BINS = {};
-PRODUCTS.forEach(p => {
-  p.locations.forEach(l => {
-    if (!l.loc.startsWith('WH1-')) return;
-    if (!WH_BINS[l.loc]) WH_BINS[l.loc] = { loc: l.loc, items: [] };
-    WH_BINS[l.loc].items.push({ sku: p.sku, name: p.name, qty: l.qty, unit: p.unit, quarantined: !!l.quarantined });
+/** Rebuild the bin contents from product locations (call after a putaway changes them). */
+export function rebuildBins() {
+  Object.keys(WH_BINS).forEach(k => delete WH_BINS[k]);
+  PRODUCTS.forEach(p => {
+    p.locations.forEach(l => {
+      if (!l.loc.startsWith('WH1-')) return;
+      if (!WH_BINS[l.loc]) WH_BINS[l.loc] = { loc: l.loc, items: [] };
+      WH_BINS[l.loc].items.push({ sku: p.sku, name: p.name, qty: l.qty, unit: p.unit, quarantined: !!l.quarantined });
+    });
   });
-});
+}
+rebuildBins();
 export const WH_CAPACITY = { 'WH1-A-03': 800, 'WH1-B-02': 500, 'WH1-C-01': 1600, 'WH1-D-04': 300, 'WH1-E-01': 100, 'WH1-QUAR-01': 200 };
 export const WH_ZONES = [
   { id: 'A', bins: ['WH1-A-03'] }, { id: 'B', bins: ['WH1-B-02'] }, { id: 'C', bins: ['WH1-C-01'] },

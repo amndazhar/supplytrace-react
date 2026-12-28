@@ -1,7 +1,15 @@
-import { EXCEPTIONS, GRNS, RECONCILIATION_RUNS, findDO, findException, findGRN, money, putawayQueue, receivingQueue } from '@shared/data.js';
+import { useState } from 'react';
+import {
+  EXCEPTIONS, EXCEPTION_NEEDS_SIGNOFF, GRNS, RECONCILIATION_RUNS, USERS, addExceptionNote, assignException, authorizeException,
+  findDO, findException, findGRN, money, putawayLine, putawayQueue, receivingQueue, resolveException,
+} from '@shared/data.js';
 import { useApp } from '../state/AppState.jsx';
+import { useAuth } from '../state/AuthState.jsx';
 import { Chevron, DetailHead, EmptyState, Metric, PageHead, TabRow } from '../components/ui.jsx';
+import { ActionPanel, DecisionForm } from '../components/DetailKit.jsx';
 import { statusToneClass } from '../lib/metrics.js';
+import { MANAGER, PROCUREMENT, WAREHOUSE, actorLabel, isMyTurn, nextActor, statusTone } from '../lib/workflow.js';
+import { WH_ZONES, WH_ZONE_LABELS, rebuildBins } from '../lib/warehouse.js';
 import GRNDetail from './GRNDetail.jsx';
 import ReceivingSession from './ReceivingSession.jsx';
 
@@ -46,24 +54,53 @@ function GRNList() {
   );
 }
 
-function PutawayList() {
+const STORAGE_BINS = WH_ZONES.filter(z => z.id !== 'QUAR').flatMap(z => z.bins.map(b => ({ bin: b, label: `${b} · ${WH_ZONE_LABELS[z.id]}` })));
+
+function PutawayRow({ it, canPut }) {
   const { actions } = useApp();
+  const { user } = useAuth();
+  const [bin, setBin] = useState('');
+  const [error, setError] = useState('');
+  const confirm = () => {
+    const r = putawayLine(it.grn, it.product, bin, user);
+    if (!r.ok) { setError(r.error); return; }
+    rebuildBins();
+    actions.showToast(r.next);
+    actions.rerender();
+  };
+  const holdRef = it.blocked ? (findGRN(it.grn)?.exceptionRef || null) : null;
+  return (
+    <div className="issue putaway-row" style={{ padding: '14px 16px' }}>
+      <div className="issue-icon">⌖</div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <b>{it.product} · {it.qty} {it.unit}</b>
+        <p>{it.grn} · {it.supplier}{it.blockedNote ? ' — ' + it.blockedNote : ''}</p>
+        {error && <p className="act-error" role="alert">{error}</p>}
+      </div>
+      {it.blocked
+        ? (holdRef ? <button className="btn sm" onClick={() => actions.navigateToException(holdRef)}>Held by {holdRef} ›</button> : <span className="status bad">Held</span>)
+        : canPut
+          ? <div className="putaway-act">
+              <select aria-label={`Bin for ${it.product}`} value={bin} onChange={e => setBin(e.target.value)}>
+                <option value="">Choose bin…</option>
+                {STORAGE_BINS.map(b => <option key={b.bin} value={b.bin}>{b.label}</option>)}
+              </select>
+              <button className="btn sm primary" disabled={!bin} onClick={confirm}>Put away</button>
+            </div>
+          : <span className="status warn">Warehouse to put away</span>}
+    </div>
+  );
+}
+
+function PutawayList() {
+  const { user } = useAuth();
   const items = putawayQueue();
   if (items.length === 0) return <EmptyState>Nothing is waiting on a warehouse location.</EmptyState>;
-  const assign = () => {
-    const bin = window.prompt('Enter a warehouse bin location (e.g. WH1-A-05):', 'WH1-A-05');
-    if (!bin) return;
-    actions.showToast(`Assigned to ${bin}`);
-  };
+  const canPut = user.role === WAREHOUSE;
   return (
     <section className="subpanel">
-      {items.map((it, i) => (
-        <div key={i} className="issue" style={{ padding: '14px 16px' }}>
-          <div className="issue-icon">⌖</div>
-          <div style={{ flex: 1 }}><b>{it.product} · {it.qty} {it.unit}</b><p>{it.grn} · {it.supplier}{it.blockedNote ? ' — ' + it.blockedNote : ''}</p></div>
-          {it.blocked ? <span className="status bad">Blocked</span> : <button className="btn sm" onClick={assign}>Assign location</button>}
-        </div>
-      ))}
+      {!canPut && <div className="subpanel-head"><b>Putaway</b><span>Done by Warehouse Operators — shown here for tracking</span></div>}
+      {items.map((it, i) => <PutawayRow key={it.grn + it.product + i} it={it} canPut={canPut} />)}
     </section>
   );
 }
@@ -89,7 +126,7 @@ function ExceptionsView() {
           <div key={e.ref} className="list-row" onClick={() => actions.navigateToException(e.ref)}>
             <div><div className="row-title">{e.ref}</div><div className="row-sub">{e.category} · {e.supplier}</div></div>
             <div className="row-sub hide-mobile">{e.financialImpact > 0 ? money(e.financialImpact) : '—'}</div>
-            <span className={`status ${exceptionTone(e)}`}>{e.severity}</span>
+            <span className={`status ${statusTone(e.status, 'exception')}`}>{e.status === 'Open' ? 'Unassigned' : e.status}</span>
             <Chevron />
           </div>
         ))}
@@ -98,30 +135,141 @@ function ExceptionsView() {
   );
 }
 
+const RESOLUTIONS = {
+  default: ['Supplier credit note requested', 'Accepted as delivered', 'Return to supplier', 'Invoice corrected', 'Written off'],
+  'Unidentified Item / Not on PO': ['Accept into stock (PO amended)', 'Return to supplier'],
+  'Item Not on PO': ['Accept into stock (PO amended)', 'Return to supplier'],
+  'Duplicate Invoice': ['Duplicate invoice voided', 'Payment blocked — credit requested'],
+};
+const STAFF = USERS.filter(u => u.status === 'Active' && (u.role === PROCUREMENT || u.role === MANAGER));
+
+function AssignControls({ e, user, done }) {
+  const [who, setWho] = useState(e.assignedTo || '');
+  return (
+    <DecisionForm options={[{ key: 'assign', label: e.assignedTo ? 'Reassign' : 'Assign owner', primary: !e.assignedTo }]}
+      onSubmit={() => done(assignException(e, user, who))}>
+      <label className="act-inline">Owner
+        <select value={who} onChange={ev => setWho(ev.target.value)}>
+          <option value="">Choose who investigates…</option>
+          {STAFF.map(u => <option key={u.name} value={u.name}>{u.name} · {u.role}</option>)}
+        </select>
+      </label>
+    </DecisionForm>
+  );
+}
+
+function ResolveControls({ e, user, done }) {
+  const choices = RESOLUTIONS[e.category] || RESOLUTIONS.default;
+  const [decision, setDecision] = useState('');
+  const propose = user.role === PROCUREMENT && EXCEPTION_NEEDS_SIGNOFF(e);
+  return (
+    <DecisionForm
+      options={[{ key: 'resolve', label: propose ? 'Propose resolution' : 'Resolve', primary: true, ask: 'Explain the resolution (what was agreed, with whom)', confirm: propose ? 'Send to Manager for sign-off' : 'Resolve exception' }]}
+      onSubmit={(_, reason) => done(resolveException(e, user, { decision, reason }))}>
+      <label className="act-inline">Resolution
+        <select value={decision} onChange={ev => setDecision(ev.target.value)}>
+          <option value="">Choose…</option>
+          {choices.map(c => <option key={c}>{c}</option>)}
+        </select>
+      </label>
+      {propose && <p className="act-check warn">{e.severity} severity — a Manager / Supervisor signs off your proposed resolution before it closes.</p>}
+    </DecisionForm>
+  );
+}
+
+function ExceptionActions({ e }) {
+  const { actions } = useApp();
+  const { user } = useAuth();
+  const actor = nextActor('exception', e);
+  const mine = isMyTurn(user, 'exception', e);
+  const done = r => { if (r.ok) { actions.showToast(r.next); actions.rerender(); } return r; };
+  const props = { e, user, done };
+  const isMgr = user.role === MANAGER, isProc = user.role === PROCUREMENT;
+
+  if (e.status === 'Resolved') {
+    const r = e.resolution || {};
+    return <ActionPanel done={`Resolved — ${r.decision || 'closed'}${r.authorizedBy ? ' · by ' + r.authorizedBy : ''}`} quote={r.reason} quoteBy={r.proposedBy && r.proposedBy !== r.authorizedBy ? `proposed by ${r.proposedBy}` : null} />;
+  }
+  if (e.status === 'Pending Authorization') {
+    const p = e.proposal || {};
+    return (
+      <ActionPanel mine={mine} verb={mine ? 'authorize or send back the proposed resolution' : actor.verb} waitingOn={actorLabel(actor)}
+        quote={`${p.decision} — ${p.reason}`} quoteBy={`${p.by}, proposed ${p.time}`}>
+        {mine && <DecisionForm
+          options={[{ key: 'yes', label: 'Authorize & resolve', primary: true }, { key: 'no', label: 'Send back', ask: 'What still needs investigating?', confirm: 'Send back' }]}
+          onSubmit={(k, reason) => done(authorizeException(e, user, { approve: k === 'yes', reason }))} />}
+      </ActionPanel>
+    );
+  }
+  if (!e.assignedTo) {
+    return (
+      <ActionPanel mine={mine} verb={mine ? 'assign someone to investigate' : actor.verb} waitingOn={actorLabel(actor)}
+        note={isProc ? 'Or take it yourself if it is yours to investigate.' : null}>
+        {mine && <AssignControls {...props} />}
+        {isProc && <DecisionForm options={[{ key: 'take', label: 'Take it — I’ll investigate' }]} onSubmit={() => done(assignException(e, user, user.name))} />}
+      </ActionPanel>
+    );
+  }
+  // Under investigation
+  return (
+    <ActionPanel mine={mine} verb={mine ? 'investigate and resolve' : actor.verb} waitingOn={actorLabel(actor)}
+      note={isMgr ? 'You can reassign it, or resolve it directly.' : null}>
+      {(mine || isMgr) && <ResolveControls {...props} />}
+      {isMgr && <AssignControls {...props} />}
+    </ActionPanel>
+  );
+}
+
+function NoteBox({ e }) {
+  const { actions } = useApp();
+  const { user } = useAuth();
+  const [text, setText] = useState('');
+  const [error, setError] = useState('');
+  if (user.role !== MANAGER && user.role !== PROCUREMENT) return null;
+  const add = () => {
+    const r = addExceptionNote(e, user, text);
+    if (!r.ok) { setError(r.error); return; }
+    actions.showToast(r.next);
+    actions.rerender();
+  };
+  return (
+    <div className="act-notebox">
+      <textarea rows={2} value={text} onChange={ev => setText(ev.target.value)} placeholder="Add a note — findings, supplier contact, next step" aria-label="Add a note" />
+      <button className="btn sm" onClick={add}>Add note</button>
+      {error && <p className="act-error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
 function ExceptionDetail({ e }) {
   return (
     <>
       <DetailHead backLabel="Back to receiving" eyebrow="Exception" title={e.ref} sub={`${e.category} · ${e.supplier}`}>
-        <span className={`status ${exceptionTone(e)}`}>{e.severity}</span>
+        <div className="prd-head-actions">
+          <span className={`status ${exceptionTone(e)}`}>{e.severity}</span>
+          <span className={`status prd-status ${statusTone(e.status, 'exception')}`}>{e.status === 'Open' ? 'Unassigned' : e.status}</span>
+        </div>
       </DetailHead>
-      <section className="metrics" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
-        <Metric label="Status" value={e.status} valueStyle={{ fontSize: 16 }} />
-        <Metric label="Financial impact" value={e.financialImpact > 0 ? money(e.financialImpact) : '—'} valueClass="orange" />
-        <Metric label="Assigned to" value={e.assignedTo || 'Unassigned'} valueStyle={{ fontSize: 16 }} />
+      <ExceptionActions e={e} />
+      <section className="metrics" style={{ gridTemplateColumns: 'repeat(3,minmax(0,1fr))' }}>
+        <Metric label="Owner" value={e.assignedTo || 'Unassigned'} valueStyle={{ fontSize: 16 }} />
+        <Metric label="Financial impact" value={e.financialImpact > 0 ? money(e.financialImpact) : '—'} valueClass="orange" note={e.financialLabel} />
+        <Metric label="Linked records" value={[e.po, e.grn].filter(Boolean).join(' · ') || '—'} valueStyle={{ fontSize: 13 }} />
       </section>
       <div className="lower-grid">
         <section className="pipeline-card">
           <div className="panel-head"><div><div className="panel-title">Expected vs actual</div></div></div>
           <div style={{ padding: '18px 21px' }}>
             <p style={{ fontSize: 12, color: '#555', lineHeight: 1.8, margin: 0 }}><b>Expected:</b> {e.expectedValue}<br /><b>Actual:</b> {e.actualValue}</p>
-            {e.resolution && <div className="status good" style={{ marginTop: 14 }}>{e.resolution.decision}</div>}
+            {e.supplierResponses?.length > 0 && <blockquote className="act-quote">“{e.supplierResponses[e.supplierResponses.length - 1].text}”<cite>— {e.supplierResponses[e.supplierResponses.length - 1].from}</cite></blockquote>}
           </div>
         </section>
         <section className="subpanel">
-          <div className="subpanel-head"><b>Notes</b><span>{e.notes.length}</span></div>
-          <div style={{ padding: '6px 16px 16px' }}>
-            {e.notes.map((n, i) => <p key={i} style={{ fontSize: 11, color: '#555', margin: '10px 0', paddingBottom: 10, borderBottom: '1px solid #f5f5f5' }}><b>{n.author}</b> — {n.text}</p>)}
-          </div>
+          <div className="subpanel-head"><b>Notes & history</b><span>{e.notes.length}</span></div>
+          <ol className="prd-activity" style={{ padding: '6px 16px 0' }}>
+            {e.notes.slice().reverse().map((n, i) => <li key={i}><b>{n.author}</b> — {n.text}<small>{n.time}</small></li>)}
+          </ol>
+          <NoteBox e={e} />
         </section>
       </div>
     </>

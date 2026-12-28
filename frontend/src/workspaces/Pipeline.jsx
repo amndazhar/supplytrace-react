@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  BUDGETS, EXCEPTIONS, POS, PRS, REPLENISHMENT, SHIPMENTS, SUPPLIERS,
+  EXCEPTIONS, POS, PRS, REPLENISHMENT, SHIPMENTS, SUPPLIERS,
   findDO, findGRN, findPR, findProduct, findShipment, money, pipelineOverview, poSource, poTotals, prTotal, receivingQueue, supplierExceptions, supplierPipeline,
 } from '@shared/data.js';
 import { useApp } from '../state/AppState.jsx';
-import { DrawerHead, EmptyState, Metric, PageHead } from '../components/ui.jsx';
-import { newPRRef } from '../lib/metrics.js';
+import { useAuth } from '../state/AuthState.jsx';
+import { canAccess, canOpenStage, isYourStep, roleAttention, roleCode, stageOwners } from '../lib/access.js';
+import { EmptyState, Metric, PageHead } from '../components/ui.jsx';
+import NewPrDrawer from '../components/NewPrDrawer.jsx';
+import { actorLabel, isMyTurn, nextActor, statusTone } from '../lib/workflow.js';
 import PipelineScene from './PipelineScene.jsx';
 import PRDetail from './PRDetail.jsx';
 
@@ -33,7 +36,7 @@ function PipelineMetrics({ scope }) {
     const rq = receivingQueue();
     return (
       <>
-        <Metric label="Active purchase orders" value={POS.filter(p => p.status !== 'Closed').length} note={`Across ${SUPPLIERS.length} suppliers`} />
+        <Metric label="Active purchase orders" value={POS.filter(p => !['Closed', 'Cancelled', 'Rejected'].includes(p.status)).length} note={`Across ${SUPPLIERS.length} suppliers`} />
         <Metric label="Shipments in transit" value={SHIPMENTS.filter(s => s.status === 'In Transit').length} note={<><span className="dot" />tracked live</>} />
         <Metric label="Expected deliveries" value={SHIPMENTS.filter(s => s.status === 'Expected').length} note="Not yet dispatched" />
         <Metric label="Receiving to complete" value={rq.length} note={`${rq.filter(q => !q.receivable).length} blocked`} />
@@ -78,7 +81,7 @@ function SourceCell({ po }) {
   );
 }
 
-const StatusPill = ({ value }) => value ? <span className={`status ${recordTone(value)}`}>{value}</span> : '—';
+const StatusPill = ({ value }) => value ? <span className={`status ${statusTone(value) || recordTone(value)}`}>{value}</span> : '—';
 
 // Sort keys: numbers as-is, dates ("Nov 13, 2026 (6 days)") by timestamp, everything else by text.
 function sortKey(col, row) {
@@ -94,7 +97,7 @@ function sortKey(col, row) {
  * columns: { label, value(row), render(row), type?: 'text'|'number'|'date', right? }
  * filters: { label, value(row) } — options are built from the values in the rows.
  */
-function RecordsTable({ columns, rows, onOpen, rowKey, filters = [], defaultSort, searchPlaceholder = 'Search records' }) {
+function RecordsTable({ columns, rows, onOpen, openFor, rowKey, filters = [], defaultSort, searchPlaceholder = 'Search records' }) {
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState({});
   const [sort, setSort] = useState(defaultSort || { label: null, dir: 'asc' });
@@ -149,12 +152,16 @@ function RecordsTable({ columns, rows, onOpen, rowKey, filters = [], defaultSort
             </tr>
           </thead>
           <tbody>
-            {shown.map(r => (
-              <tr key={rowKey(r)} className="clickable" onClick={() => onOpen(r)}>
-                {columns.map(c => <td key={c.label} style={c.right ? { textAlign: 'right', whiteSpace: 'nowrap' } : undefined}>{c.render ? c.render(r) : (c.value(r) || '—')}</td>)}
-                <td style={{ textAlign: 'right', color: '#aaa' }}>›</td>
-              </tr>
-            ))}
+            {shown.map(r => {
+              // openFor(row) returns where the row goes, or null when this role can't open anything for it.
+              const go = openFor ? openFor(r) : () => onOpen(r);
+              return (
+                <tr key={rowKey(r)} className={go ? 'clickable' : 'no-open'} onClick={go || undefined} title={go ? undefined : "You don't have access to open this record"}>
+                  {columns.map(c => <td key={c.label} style={c.right ? { textAlign: 'right', whiteSpace: 'nowrap' } : undefined}>{c.render ? c.render(r) : (c.value(r) || '—')}</td>)}
+                  <td style={{ textAlign: 'right', color: '#aaa' }}>{go ? '›' : ''}</td>
+                </tr>
+              );
+            })}
             {!shown.length && <tr><td colSpan={columns.length + 1} className="records-empty">No records match these filters. <button className="link-btn" onClick={reset}>Clear filters</button></td></tr>}
           </tbody>
         </table>
@@ -162,6 +169,16 @@ function RecordsTable({ columns, rows, onOpen, rowKey, filters = [], defaultSort
     </>
   );
 }
+
+/** Who acts next on a record — "Your action" in orange when it's the signed-in user's turn. */
+function NextCell({ kind, rec }) {
+  const { user } = useAuth();
+  const a = nextActor(kind, rec);
+  if (!a) return <span style={{ color: '#aaa' }}>—</span>;
+  if (isMyTurn(user, kind, rec)) return <span className="next-mine" title={a.verb}>Your action</span>;
+  return <span className="next-other" title={`${actorLabel(a)} · ${a.verb}`}>{a.person || a.role.replace(' / Supervisor', '').replace(' Staff', '')}</span>;
+}
+const nextValue = kind => r => { const a = nextActor(kind, r); return a ? (a.person || a.role) : 'Nobody'; };
 
 const PR_COLUMNS = [
   { label: 'Request', value: p => p.ref, render: p => <b>{p.ref}</b> },
@@ -172,6 +189,7 @@ const PR_COLUMNS = [
   { label: 'Amount', value: p => prTotal(p), type: 'number', right: true, render: p => <b>{money(prTotal(p))}</b> },
   { label: 'Status', value: p => p.status, render: p => <StatusPill value={p.status} /> },
   { label: 'Purchase order', value: p => p.convertedToPO, render: p => p.convertedToPO ? <PoLink ref_={p.convertedToPO} /> : <span style={{ color: '#aaa' }}>{PO_PENDING_TEXT[p.status] || 'Not eligible'}</span> },
+  { label: 'Next', value: nextValue('pr'), render: p => <NextCell kind="pr" rec={p} /> },
 ];
 const PO_PENDING_TEXT = {
   'Approved': 'To be raised', 'Pending Approval': 'After approval', 'Draft': 'Not submitted',
@@ -180,6 +198,8 @@ const PO_PENDING_TEXT = {
 // Only approved requests become POs — link straight to it.
 function PoLink({ ref_ }) {
   const { actions } = useApp();
+  const can = useCan();
+  if (!can('po')) return <span>{ref_}</span>;
   return <button className="link-btn" onClick={e => { e.stopPropagation(); actions.navigateToPO(ref_); }}>{ref_}</button>;
 }
 const PR_FILTERS = [
@@ -190,8 +210,17 @@ const PR_FILTERS = [
 
 /* ---- Stage-specific record tables (shipping → shipment, DO → delivery order, receiving/storage → GRN) ---- */
 
+/** Which workspaces the signed-in user may open: can('po'), can('shipments')… */
+function useCan() {
+  const { user } = useAuth();
+  return ws => canAccess(user, ws);
+}
+
+// Roles without Purchase Orders access see the PO number as plain text instead of a dead link.
 const PoRefCell = ({ po }) => {
   const { actions } = useApp();
+  const can = useCan();
+  if (!can('po')) return <span>{po.ref}</span>;
   return <button className="link-btn" onClick={e => { e.stopPropagation(); actions.navigateToPO(po.ref); }} title="Open the purchase order">{po.ref}</button>;
 };
 const supplierFilter = { label: 'Supplier', value: r => r.po.supplier };
@@ -210,6 +239,7 @@ function whereNow(shp, d) {
 /** Shipping & delivery: one row per order on its way or just arrived — the DO travels with the goods. */
 function ShippingDeliveryRecords({ pos }) {
   const { actions } = useApp();
+  const can = useCan();
   const rows = pos.map(x => {
     const shp = x.po.linked?.shipment ? findShipment(x.po.linked.shipment) : null;
     const d = x.po.linked?.do ? findDO(x.po.linked.do) : null;
@@ -219,7 +249,7 @@ function ShippingDeliveryRecords({ pos }) {
     <RecordsTable
       rows={rows} rowKey={r => r.po.ref}
       // Arrived → the DO page (where it gets checked); still travelling → the shipment tracking page.
-      onOpen={r => (r.d ? actions.navigateToDO(r.d.ref) : r.shp ? actions.navigateToShipment(r.shp.ref) : actions.navigateToPO(r.po.ref))}
+      openFor={r => (r.d ? () => actions.navigateToDO(r.d.ref) : r.shp ? () => actions.navigateToShipment(r.shp.ref) : can('po') ? () => actions.navigateToPO(r.po.ref) : null)}
       defaultSort={{ label: 'Where', dir: 'asc' }}
       searchPlaceholder="Search shipment, DO, PO, supplier or tracking…"
       filters={[supplierFilter, { label: 'Where', plural: 'locations', value: r => r.where.group }]}
@@ -240,6 +270,7 @@ function ShippingDeliveryRecords({ pos }) {
 
 function ReceivingRecords({ pos }) {
   const { actions } = useApp();
+  const can = useCan();
   // Received → the GRN; verified but not yet received → the delivery order waiting for a receiving session.
   const rows = pos.map(x => {
     const g = x.po.linked?.grn ? findGRN(x.po.linked.grn) : null;
@@ -250,9 +281,11 @@ function ReceivingRecords({ pos }) {
     <RecordsTable
       rows={rows} rowKey={r => r.po.ref}
       // Received → the GRN; arrived with a verified DO → the scan & count session; otherwise the DO.
-      onOpen={r => (r.g ? actions.navigateToGRN(r.g.ref)
-        : r.d && r.d.verification === 'Verified' && findShipment(r.d.shipment)?.status === 'Delivered' ? actions.navigateToReceivingSession(r.d.ref)
-        : r.d ? actions.navigateToDO(r.d.ref) : actions.navigateToPO(r.po.ref))}
+      // Managers can't open delivery orders (Shipments), so those rows fall back to the PO.
+      openFor={r => (r.g ? () => actions.navigateToGRN(r.g.ref)
+        : r.d && r.d.verification === 'Verified' && findShipment(r.d.shipment)?.status === 'Delivered' ? () => actions.navigateToReceivingSession(r.d.ref)
+        : r.d && can('shipments') ? () => actions.navigateToDO(r.d.ref)
+        : can('po') ? () => actions.navigateToPO(r.po.ref) : null)}
       searchPlaceholder="Search GRN, PO or supplier…"
       filters={[supplierFilter, { label: 'Record', plural: 'record types', value: r => r.kind }]}
       columns={[
@@ -382,43 +415,37 @@ function StageRecords({ stageKey, scope }) {
         ...(hasDetail ? [{ label: 'Detail', value: x => x.sub }] : []),
         { label: 'Value', value: x => poTotals(x.po).grand, type: 'number', right: true, render: x => <b>{money(poTotals(x.po).grand)}</b> },
         { label: 'PO status', value: x => x.po.status, render: x => <StatusPill value={x.po.status} /> },
+        { label: 'Next', value: x => nextValue('po')(x.po), render: x => <NextCell kind="po" rec={x.po} /> },
       ]}
     />
   );
 }
 
-function NewPrDrawer() {
-  const { nav, actions } = useApp();
-  const descRef = useRef(null), deptRef = useRef(null), costRef = useRef(null);
-  const submit = () => {
-    const desc = descRef.current.value.trim() || 'New request';
-    const dept = deptRef.current.value;
-    const cost = parseFloat(costRef.current.value) || 0;
-    const ref = newPRRef();
-    PRS.push({
-      ref, requester: 'Amanda M.', dept, justification: desc, requiredBy: 'TBD', supplier: null,
-      items: [{ desc, qty: 1, unit: 'lot', unitCost: cost }], status: 'Pending Approval', submittedAt: 'Just now',
-      approvals: [], attachments: [], activity: [{ t: 'Just now', e: `${ref} created by Amanda M.` }],
-    });
-    actions.closeDrawer();
-    actions.showToast(`${ref} submitted for approval`);
-    if (nav.workspace === 'pipeline') actions.showWorkspace('pipeline');
-  };
+const STAGE_KEYS = ['budget_request', 'budget_approval', 'purchase_order', 'shipping', 'receiving', 'storage', 'replenishment'];
+
+/** Shown in place of a stage's records when the signed-in role can't open them. */
+function LockedStage({ stageKey, count }) {
   return (
-    <>
-      <DrawerHead eyebrow="New request" title="Create budget request" sub="Submits a draft purchase requisition" />
-      <div className="drawer-body">
-        <div className="field-row"><label>Description</label><input ref={descRef} placeholder="e.g. Replacement safety equipment" /></div>
-        <div className="field-row"><label>Department</label><select ref={deptRef}>{Object.keys(BUDGETS).map(d => <option key={d}>{d}</option>)}</select></div>
-        <div className="field-row"><label>Estimated cost</label><input ref={costRef} type="number" placeholder="0.00" /></div>
-        <button className="btn primary" onClick={submit}>Submit for approval</button>
-      </div>
-    </>
+    <div className="stage-locked-note" role="note">
+      <span className="lock-ico" aria-hidden="true">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+      </span>
+      <span>
+        <b>Handled by {stageOwners(stageKey)}</b>
+        {count} record{count === 1 ? '' : 's'} at this step. Your role can follow the flow here, but these records open in a part of SupplyTrace you don't have access to.
+      </span>
+    </div>
   );
 }
 
 function PipelineMain() {
   const { nav, actions } = useApp();
+  const { user } = useAuth();
+  // Every role sees the whole flow; stages it can't open are dimmed and locked, its own steps are highlighted.
+  const locked = new Set(STAGE_KEYS.filter(k => !canOpenStage(user, k)));
+  const yours = new Set(STAGE_KEYS.filter(k => isYourStep(user, k)));
+  const canRequest = ['PROC', 'MGR'].includes(roleCode(user));
+  const attention = roleAttention(user, pipelineOverview().attention);
   const scope = nav.pipelineScope;
   // 'delivery_order' was merged into 'shipping' (Shipping & delivery) — keep old saved sessions working.
   const openStage = nav.pipelineOpenStage === 'delivery_order' ? 'shipping' : nav.pipelineOpenStage;
@@ -444,7 +471,11 @@ function PipelineMain() {
   })() : null;
   const tooltip = tooltipFromSelect
     ? { title: (STAGE_META[selected] || { label: selected }).label, sub: `${sel.count} record${sel.count === 1 ? '' : 's'}` }
-    : { title: 'Purchase orders', sub: `${stageOf('purchase_order').count} active records` };
+    : (() => {
+      // Before anything is picked, point at the role's own first step (Purchase orders for Procurement).
+      const k = [...yours][0] || 'purchase_order';
+      return { title: (STAGE_META[k] || { label: k }).label, sub: `${stageOf(k).count} active records${yours.has(k) ? ' · your step' : ''}` };
+    })();
 
   const detailRef = useRef(null);
   const selectStage = (k) => { setSelected(k); setTooltipFromSelect(true); setDetailOpen(true); setScrollToDetail(n => n + 1); };
@@ -470,7 +501,7 @@ function PipelineMain() {
             {SUPPLIERS.map(s => <option key={s.name} value={s.name}>{s.name}</option>)}
           </select>
           <button className="btn" id="resetBtn" onClick={() => setScope('all')}>Reset view</button>
-          <button className="btn primary" onClick={() => actions.openDrawer(<NewPrDrawer />)}>＋ New budget request</button>
+          {canRequest && <button className="btn primary" onClick={() => actions.openDrawer(<NewPrDrawer />)}>＋ New budget request</button>}
         </div>
       </PageHead>
       <section className="metrics" id="pipelineMetrics"><PipelineMetrics scope={scope} /></section>
@@ -479,7 +510,7 @@ function PipelineMain() {
           <div><div className="panel-title" id="pipelineTitle">{header.title}</div><div className="panel-sub" id="pipelineSubtitle">{header.sub}</div></div>
         </div>
         <div className="scene-wrap" id="sceneView">
-          <PipelineScene data={data} selected={detailOpen ? selected : null} onSelect={selectStage} tooltip={tooltip} />
+          <PipelineScene data={data} selected={detailOpen ? selected : null} onSelect={selectStage} tooltip={tooltip} locked={locked} yours={yours} />
         </div>
       </section>
       {/* Stage details open below the illustration (not in place of it), so both can be compared. */}
@@ -495,6 +526,7 @@ function PipelineMain() {
                 <button className="hdr-back" onClick={() => setDetailOpen(false)} aria-label="Close stage details" title="Close details">✕</button>
               </div>
             </div>
+            {locked.has(selected) ? <LockedStage stageKey={selected} count={sel.count} /> : <>
             {storage ? (
               <div className="record-grid">
                 <div className="record-box"><small>Items stored</small><b id="detailCount">{storage.rows.length}</b></div>
@@ -511,6 +543,7 @@ function PipelineMain() {
             <div style={{ fontSize: 11, fontWeight: 750, marginBottom: 8 }}>Records</div>
             {/* keyed so search/filter/sort reset when switching stage or supplier */}
             <StageRecords key={`${selected}|${scope}`} stageKey={selected} scope={scope} />
+            </>}
           </div>
         </section>
       )}
@@ -534,9 +567,10 @@ function PipelineMain() {
           </div>
         </section>
         <section className="subpanel">
-          <div className="subpanel-head"><b>Attention required</b><span>{overview.attention.length} open</span></div>
+          <div className="subpanel-head"><b>Attention required</b><span>{attention.length} open</span></div>
           <div className="attention">
-            {overview.attention.slice(0, 5).map((it, i) => (
+            {attention.length === 0 && <EmptyState>Nothing here needs your attention.</EmptyState>}
+            {attention.slice(0, 5).map((it, i) => (
               <div key={i} className="issue" onClick={() => actions.openAttentionItem(it)}><div className="issue-icon">!</div><div><b>{it.label}</b><p>{it.sub || ''}</p></div></div>
             ))}
           </div>

@@ -1,7 +1,9 @@
-import { PRODUCTS, findSupplier, lineTotal, money, poSource, poStage, poTotals, prTotal, runPending } from '@shared/data.js';
+import { PRODUCTS, cancelPO, confirmImportedPO, decidePO, findSupplier, lineTotal, money, poSource, poStage, poTotals, prTotal, runPending } from '@shared/data.js';
 import { useApp } from '../state/AppState.jsx';
+import { useAuth } from '../state/AuthState.jsx';
 import { DetailHead } from '../components/ui.jsx';
-import { Card, Fact, Facts, Journey, KeyRows, NextStep } from '../components/DetailKit.jsx';
+import { ActionPanel, Card, DecisionForm, Fact, Facts, Journey, KeyRows, NextStep } from '../components/DetailKit.jsx';
+import { MANAGER, actorLabel, isMyTurn, nextActor } from '../lib/workflow.js';
 import { orderJourney } from '../lib/orderJourney.js';
 
 /* Purchase order detail — each fact appears once:
@@ -13,6 +15,8 @@ const STAGE_INDEX = { purchase_order: 0, shipping: 1, delivery_order: 2, receivi
 
 function statusTone(status) {
   if (status === 'Closed') return 'good';
+  if (status === 'Rejected') return 'bad';
+  if (status === 'Cancelled') return '';
   if (/Pending/.test(status)) return 'warn';
   return 'info';
 }
@@ -20,7 +24,7 @@ function statusTone(status) {
 function poSteps(po, j) {
   const src = poSource(po);
   const closed = po.status === 'Closed';
-  const issued = !/Pending/.test(po.status);
+  const issued = !/Pending|Rejected|Cancelled/.test(po.status);
   const idx = STAGE_INDEX[poStage(po).key];
   const { shipment: shp, deliveryOrder: d, grn: g } = j;
   const held = (g && g.totals.unresolved > 0) || j.openExceptions.length > 0;
@@ -32,8 +36,10 @@ function poSteps(po, j) {
   }[src.kind] || { label: 'Source missing', sub: src.detail, state: 'blocked' };
 
   const approval = issued ? { label: 'PO issued', sub: po.orderDate, state: 'done' }
+    : po.status === 'Rejected' ? { label: 'PO rejected', sub: po.approval?.approver || 'Manager', state: 'blocked' }
+    : po.status === 'Cancelled' ? { label: 'Cancelled', sub: 'Not sent', state: 'blocked' }
     : po.status === 'Pending Review' ? { label: 'Review import', sub: 'Confirm extracted data', state: 'current' }
-    : { label: 'PO approval', sub: 'Awaiting approver', state: 'current' };
+    : { label: 'PO approval', sub: 'Awaiting Manager (over RM15,000)', state: 'current' };
 
   const shipped = closed || idx >= 2 ? { label: 'Shipped', sub: shp ? shp.ref : '—', state: 'done' }
     : idx === 1 ? { label: shp?.tone === 'bad' ? 'Shipment delayed' : 'In transit', sub: shp ? `${shp.status} · ${shp.date}` : '—', state: shp?.tone === 'bad' ? 'blocked' : 'current' }
@@ -71,8 +77,8 @@ function invoiceStep(po, run, idx) {
 }
 
 function nextStep(po, j) {
-  if (po.status === 'Pending Review') return { tone: 'warn', text: 'Review and confirm the header and line items extracted from the supplier document.' };
-  if (po.status === 'Pending Approval') return { tone: 'warn', text: 'Awaiting PO approval — it cannot be sent to the supplier until approved.' };
+  // Approval-stage states are explained by the action panel above the progress bar.
+  if (/Pending|Rejected|Cancelled/.test(po.status)) return null;
   if (po.status === 'Closed') {
     const r = j.run;
     if (r && !runPending(r) && r.status !== 'Clear') {
@@ -87,6 +93,60 @@ function nextStep(po, j) {
   if (idx === 1 && j.shipment) return { tone: j.shipment.tone === 'bad' ? 'bad' : 'info', text: j.shipment.note || `Shipment ${j.shipment.status.toLowerCase()} — ${j.shipment.date}.` };
   if (idx === 2 && j.deliveryOrder) return { tone: 'warn', text: `Verify delivery order ${j.deliveryOrder.ref} against this PO (${j.deliveryOrder.verification}).` };
   return null;
+}
+
+/** Approval-stage actions: Manager approves POs over RM15,000; Procurement confirms imports and handles rejections. */
+function POActions({ po }) {
+  const { actions } = useApp();
+  const { user } = useAuth();
+  if (!/Pending|Rejected|Cancelled/.test(po.status)) return null;
+  const actor = nextActor('po', po);
+  const mine = isMyTurn(user, 'po', po);
+  const done = r => { if (r.ok) { actions.showToast(r.next); actions.rerender(); } return r; };
+  const a = po.approval;
+
+  if (po.status === 'Cancelled') return <ActionPanel done="Cancelled — this PO was never sent to the supplier" bad />;
+  if (po.status === 'Pending Approval') {
+    if (user.role === MANAGER && po.createdBy === user.name) return <ActionPanel waitingOn="another Manager / Supervisor" verb="approve it" note="You raised this PO, so you can't approve it yourself." />;
+    return (
+      <ActionPanel mine={mine} verb={mine ? 'approve or reject this purchase order' : actor.verb} waitingOn={actorLabel(actor)}
+        note={mine ? `${money(poTotals(po).grand)} is over the RM15,000 self-approval limit (rule AR-04). Approving issues it to ${po.supplier}.` : `Over RM15,000, so a Manager / Supervisor approves it before it is sent to ${po.supplier}.`}>
+        {mine && <DecisionForm
+          options={[{ key: 'Approved', label: 'Approve & issue', primary: true }, { key: 'Rejected', label: 'Reject', danger: true, ask: 'Reason for Procurement', confirm: 'Reject PO' }]}
+          onSubmit={(decision, comment) => done(decidePO(po, user, { decision, comment }))} />}
+      </ActionPanel>
+    );
+  }
+  if (po.status === 'Rejected') {
+    return (
+      <ActionPanel mine={mine} verb={mine ? 'cancel it and raise a corrected PO' : actor.verb} waitingOn={actorLabel(actor)}
+        quote={a?.comments} quoteBy={a ? `${a.approver}, rejected ${a.decisionAt}` : null}
+        note={po.sourcePR ? `Cancelling frees ${po.sourcePR} so a corrected PO can be raised from the same approved budget.` : null}>
+        {mine && <DecisionForm options={[{ key: 'cancel', label: 'Cancel this PO', danger: true, ask: 'Note (what will change on the new PO)', confirm: 'Cancel PO' }]}
+          onSubmit={(_, note) => {
+            const r = done(cancelPO(po, user, note));
+            if (r.ok && po.sourcePR) actions.navigateToPR(po.sourcePR);
+            return r;
+          }} />}
+      </ActionPanel>
+    );
+  }
+  // Pending Review — imported supplier PO
+  return (
+    <ActionPanel mine={mine} verb={mine ? 'confirm the imported details' : actor.verb} waitingOn={actorLabel(actor)}
+      note={mine ? `Check what was read from ${po.sourceDocument || 'the uploaded document'} against the line items below.` : 'Procurement checks the details read from the supplier document before the PO is tracked.'}>
+      {mine && (
+        <DecisionForm options={[{ key: 'ok', label: 'Confirm — details are correct', primary: true }]} onSubmit={() => done(confirmImportedPO(po, user))}>
+          <ul className="act-checklist">
+            <li>Supplier: <b>{po.supplier}</b></li>
+            <li>Order date {po.orderDate} · expected {po.expectedDelivery}</li>
+            <li>{po.items.length} line{po.items.length === 1 ? '' : 's'}: {po.items.map(it => `${it.qty} × ${it.desc}`).join(', ')}</li>
+            <li>Total <b>{money(poTotals(po).grand)}</b></li>
+          </ul>
+        </DecisionForm>
+      )}
+    </ActionPanel>
+  );
 }
 
 function SourceCard({ po }) {
@@ -247,6 +307,8 @@ export default function PODetail({ po }) {
       <DetailHead backLabel="Back" eyebrow="Purchase order" title={po.ref} sub={po.supplier}>
         <div className="prd-head-actions"><span className={`status prd-status ${statusTone(po.status)}`}>{po.status}</span></div>
       </DetailHead>
+
+      <POActions po={po} />
 
       <section className="prd-card prd-journey-card">
         <Journey steps={poSteps(po, j)} label="Order progress" />

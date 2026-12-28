@@ -2,6 +2,7 @@ import { Boxes, ClipboardList, LayoutDashboard, LogOut, PackageCheck, Settings, 
 import { useApp } from '../state/AppState.jsx';
 import { useAuth } from '../state/AuthState.jsx';
 import { canAccess, initials } from '../lib/access.js';
+import { actionsFor } from '../lib/workflow.js';
 
 const NAV_ITEMS = [
   { ws: 'overview', icon: LayoutDashboard, label: 'Overview' },
@@ -22,6 +23,7 @@ export default function Sidebar() {
   // Only the pages this role may open; drop the separator when nothing follows it.
   const items = NAV_ITEMS.filter(it => it.sep || canAccess(user, it.ws));
   const visible = items.filter((it, i) => !it.sep || (i > 0 && i < items.length - 1));
+  const todo = actionsFor(user).length; // recomputed on every navigation/re-render, so it drops as you act
   return (
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark">S</span> supply<span style={{ color: '#a9a9ad', fontWeight: 450 }}>trace</span></div>
@@ -33,6 +35,7 @@ export default function Sidebar() {
             : (
               <a key={it.ws} data-ws={it.ws} className={nav.workspace === it.ws ? 'active' : ''} onClick={() => actions.sidebarNavigate(it.ws)}>
                 <span className="nav-icon"><it.icon size={16} strokeWidth={1.8} aria-hidden="true" /></span> {it.label}
+                {it.ws === 'overview' && todo > 0 && <span className="nav-badge" title={`${todo} action${todo === 1 ? '' : 's'} waiting on you`} aria-label={`${todo} actions waiting on you`}>{todo}</span>}
               </a>
             ))}
         </nav>

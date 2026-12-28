@@ -15,7 +15,7 @@ export function parseAppDate(str) {
 }
 export function daysBetween(a, b) { return Math.round((b - a) / 86400000); }
 
-export function openPOs() { return POS.filter(p => p.status !== 'Closed'); }
+export function openPOs() { return POS.filter(p => !['Closed', 'Cancelled', 'Rejected'].includes(p.status)); }
 export function openPOValue() { return pipelineOverview().totalPOValue; }
 export function overdueShipments() { return SHIPMENTS.filter(s => s.status === 'Delayed'); }
 export function openDiscrepancies() {

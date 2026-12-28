@@ -120,7 +120,8 @@ export function AppProvider({ children }) {
 
     const a = {
       update, rerender, showWorkspace,
-      sidebarNavigate(key) { historyRef.current.length = 0; saveHistory(historyRef.current); showWorkspace(key); },
+      // The sidebar always opens a page's main view, not whichever record was open there last.
+      sidebarNavigate(key) { historyRef.current.length = 0; saveHistory(historyRef.current); showWorkspace(key, PARENT_OF_DETAIL[key] || {}); },
       goBack() {
         if (historyRef.current.length === 0) {
           const parent = parentPatch(cur());

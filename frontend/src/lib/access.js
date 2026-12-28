@@ -25,6 +25,39 @@ export const WORKSPACE_ACCESS = {
   settings: ['ADM'],                                    // users, approval rules, budgets, warehouse setup, integrations
 };
 
+/* Pipeline stages, by who may open their records (derived from the workspace each stage's records live in).
+   A stage a role can't open is still drawn, so the flow stays readable, but it is dimmed and locked. */
+export const STAGE_ACCESS = {
+  budget_request: ['PROC', 'MGR'], budget_approval: ['PROC', 'MGR'],  // purchase requisitions
+  purchase_order: ['PROC', 'MGR'],                                     // purchase orders ('po')
+  shipping: ['PROC', 'WH'],                                            // shipments & DOs ('shipments')
+  receiving: ['PROC', 'WH', 'MGR'],                                    // GRNs ('receiving')
+  replenishment: ['PROC', 'WH'], storage: ['PROC', 'WH'],              // products & bins ('inventory')
+};
+
+// The steps each role actually works on, highlighted as "Your step".
+export const YOUR_STEPS = {
+  PROC: ['purchase_order', 'shipping'],
+  WH: ['shipping', 'receiving', 'storage'],
+  MGR: ['budget_approval'],
+};
+
+export function canOpenStage(user, stage) {
+  const allowed = STAGE_ACCESS[stage];
+  return !allowed || allowed.includes(roleCode(user));
+}
+
+export function isYourStep(user, stage) {
+  return (YOUR_STEPS[roleCode(user)] || []).includes(stage);
+}
+
+const ROLE_SHORT = { PROC: 'Procurement', WH: 'Warehouse', MGR: 'Managers', ADM: 'Administrators' };
+/** "Procurement & Managers" — who handles a stage, for the lock message. */
+export function stageOwners(stage) {
+  const names = (STAGE_ACCESS[stage] || []).map(c => ROLE_SHORT[c]);
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`;
+}
+
 /** Users who can sign in to the demo (invited users have not activated yet). */
 export const DEMO_USERS = USERS.filter(u => u.status === 'Active');
 
@@ -66,6 +99,11 @@ export function attentionWorkspace(it) {
 export function canOpenAttention(user, it) {
   const ws = attentionWorkspace(it);
   return ws === null || canAccess(user, ws);
+}
+
+/** Attention items this user can actually open. */
+export function roleAttention(user, items) {
+  return items.filter(it => canOpenAttention(user, it));
 }
 
 export function initials(name) {

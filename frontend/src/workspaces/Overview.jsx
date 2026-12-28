@@ -9,28 +9,99 @@ import {
 } from '@shared/data.js';
 import { useApp } from '../state/AppState.jsx';
 import { useAuth } from '../state/AuthState.jsx';
-import { canAccess, canOpenAttention, roleCode } from '../lib/access.js';
+import { canAccess, canOpenAttention, canOpenStage, isYourStep, roleCode, stageOwners } from '../lib/access.js';
 import { Chevron, EmptyState, Metric, PageHead, RankBar } from '../components/ui.jsx';
 import {
   attentionAge, attentionWhyNext, budgetUtilization, inventoryHealthBuckets, openDiscrepancies,
   openPOs, openPOValue, overdueShipments, poValueByDate, stockAtRisk, supplierSnapshot,
 } from '../lib/metrics.js';
 import { WH_ZONES, WH_ZONE_LABELS, whBinStats, whOverallStats, whZoneBin } from '../lib/warehouse.js';
+import { ROLE_DUTIES, actionsFor, ageText, waitingOnOthers } from '../lib/workflow.js';
 
 /* ---------- shared panels ---------- */
 
-function PipelineProgressStrip() {
+/** The signed-in user's to-do list: one row per thing only they (or their role) can move forward. */
+function YourActions() {
   const { actions } = useApp();
+  const { user } = useAuth();
+  const items = actionsFor(user);
+  const waiting = waitingOnOthers(user);
+  return (
+    <section className="pipeline-card your-actions" style={{ marginBottom: 18 }} aria-labelledby="ya-title">
+      <div className="panel-head">
+        <div><div className="panel-title" id="ya-title">Your actions</div><div className="panel-sub">{items.length ? 'Waiting on you — most urgent first' : 'Nothing is waiting on you'}</div></div>
+        <span className={`ya-count${items.length ? ' on' : ''}`}>{items.length}</span>
+      </div>
+      {items.length === 0
+        ? <div className="ya-empty">✓ You're all caught up.</div>
+        : <ul className="ya-list">
+            {items.map(it => (
+              <li key={it.key} className={`ya-row ${it.tone}`}>
+                <span className="ya-verb">{it.verb}</span>
+                <div className="ya-text"><b>{it.ref} · {it.title}</b><small>{it.sub}</small></div>
+                <span className="ya-age">{it.age != null ? ageText(it.age) : ''}</span>
+                <button type="button" className="btn sm primary" onClick={() => it.open(actions)}>{it.verb} ›</button>
+              </li>
+            ))}
+          </ul>}
+      {waiting.length > 0 && (
+        <div className="ya-waiting">
+          <div className="ya-waiting-head">Waiting on others <span>{waiting.length}</span></div>
+          <ul>
+            {waiting.map(w => (
+              <li key={w.key} onClick={() => w.open(actions)} role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter') w.open(actions); }}>
+                <b>{w.ref}</b><span>{w.title}</span><span className="ya-who">{w.waitingOn} · {w.verb}</span><span className="ya-age">{ageText(w.age)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Recent decisions this manager made — so approvals don't vanish without a trace. */
+function RecentDecisions() {
+  const { actions } = useApp();
+  const { user } = useAuth();
+  const rows = [
+    ...PRS.flatMap(p => p.approvals.filter(a => a.approver === user.name).map(a => ({ ref: p.ref, kind: 'pr', what: `${money(prTotal(p))} · ${p.requester}`, a }))),
+    ...POS.filter(p => p.approval && p.approval.approver === user.name && p.approval.rule === 'AR-04').map(p => ({ ref: p.ref, kind: 'po', what: `${money(poTotals(p).grand)} · ${p.supplier}`, a: p.approval })),
+  ].sort((x, y) => (Date.parse(y.a.decisionAt) || 0) - (Date.parse(x.a.decisionAt) || 0)).slice(0, 6);
+  if (!rows.length) return <EmptyState>You haven't decided anything yet.</EmptyState>;
+  const tone = d => d === 'Approved' ? 'good' : d === 'Rejected' ? 'bad' : 'warn';
+  return rows.map(r => (
+    <div key={r.ref + r.a.decisionAt} className="list-row" style={{ gridTemplateColumns: '1fr 110px 22px' }} onClick={() => r.kind === 'pr' ? actions.navigateToPR(r.ref) : actions.navigateToPO(r.ref)}>
+      <div><div className="row-title">{r.ref} · {r.what}</div><div className="row-sub">{r.a.decisionAt}{r.a.comments ? ` — “${r.a.comments}”` : ''}</div></div>
+      <span className={`status ${tone(r.a.decision)}`}>{r.a.decision === 'Returned' ? 'Returned' : r.a.decision}</span>
+      <Chevron />
+    </div>
+  ));
+}
+
+/** "Your part of the flow": the pipeline stages at a glance, with this role's own steps highlighted
+    and the stages it can't open shown locked (same rules as the pipeline illustration). */
+function FlowMiniMap() {
+  const { actions } = useApp();
+  const { user } = useAuth();
   const stages = pipelineOverview().stages;
   return (
-    <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
-      {stages.map(s => (
-        <div key={s.key} onClick={() => actions.navigateToPipelineStage(s.key)} title={s.label}
-          style={{ cursor: 'pointer', flex: 1, minWidth: 104, border: '1px solid var(--line)', borderRadius: 10, padding: '10px 12px', background: '#fff' }}>
-          <div style={{ fontSize: 9, textTransform: 'uppercase', letterSpacing: '.06em', color: '#888', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.label}</div>
-          <div style={{ fontSize: 18, fontWeight: 750, marginTop: 4, color: s.tone === 'bad' ? 'var(--red)' : s.tone === 'warn' ? 'var(--amber)' : 'var(--ink)' }}>{s.count}</div>
-        </div>
-      ))}
+    <div className="flow-mini">
+      {stages.map(s => {
+        const locked = !canOpenStage(user, s.key);
+        const yours = !locked && isYourStep(user, s.key);
+        return (
+          <button type="button" key={s.key} className={`flow-mini-tile${locked ? ' locked' : ''}${yours ? ' yours' : ''}`}
+            disabled={locked} aria-disabled={locked}
+            title={locked ? `${s.label} — handled by ${stageOwners(s.key)}` : `Open ${s.label} in the pipeline`}
+            onClick={locked ? undefined : () => actions.navigateToPipelineStage(s.key)}>
+            <small>{s.label}</small>
+            <b className={locked ? '' : s.tone === 'bad' ? 'bad' : s.tone === 'warn' ? 'warn' : ''}>{s.count}</b>
+            {yours && <em>Your step</em>}
+            {locked && <em>🔒 {stageOwners(s.key)}</em>}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -53,15 +124,17 @@ function PoValueTrend() {
   );
 }
 
+/** Alerts across the flow this role can open, minus anything already in "Your actions". */
 function roleAttention(user) {
-  return pipelineOverview().attention.filter(it => canOpenAttention(user, it));
+  const mine = actionsFor(user).map(a => a.ref);
+  return pipelineOverview().attention.filter(it => canOpenAttention(user, it) && !mine.some(r => it.label.startsWith(r)));
 }
 
 function AttentionQueue() {
   const { actions } = useApp();
   const { user } = useAuth();
   const items = roleAttention(user);
-  if (items.length === 0) return <EmptyState>Nothing needs your attention right now.</EmptyState>;
+  if (items.length === 0) return <EmptyState>No other open issues across the flow.</EmptyState>;
   const toneRank = { bad: 0, warn: 1, info: 2, neutral: 3, good: 4 };
   const withMeta = items.map(it => Object.assign({}, it, { age: attentionAge(it) }, attentionWhyNext(it.type)));
   withMeta.sort((a, b) => (toneRank[a.tone] ?? 3) - (toneRank[b.tone] ?? 3) || (b.age || 0) - (a.age || 0));
@@ -124,33 +197,7 @@ function SupplierSnapshotList() {
 
 const pendingPRs = () => PRS.filter(p => p.status === 'Pending Approval');
 const pendingPOs = () => POS.filter(p => p.status === 'Pending Approval' || p.status === 'Pending Review');
-
-function PendingApprovals() {
-  const { actions } = useApp();
-  const prs = pendingPRs();
-  const pos = pendingPOs();
-  if (prs.length + pos.length === 0) return <EmptyState>Nothing is waiting on your decision.</EmptyState>;
-  return (
-    <>
-      {prs.map(p => (
-        <div key={p.ref} className="list-row" style={{ gridTemplateColumns: '1fr 110px 120px 22px' }} onClick={() => actions.navigateToPR(p.ref)}>
-          <div><div className="row-title">{p.ref} · requisition</div><div className="row-sub">{p.requester}, {p.dept} — {p.justification}</div></div>
-          <div className="row-title" style={{ textAlign: 'right' }}>{money(prTotal(p))}</div>
-          <span className="status warn">{p.status}</span>
-          <Chevron />
-        </div>
-      ))}
-      {pos.map(p => (
-        <div key={p.ref} className="list-row" style={{ gridTemplateColumns: '1fr 110px 120px 22px' }} onClick={() => actions.navigateToPO(p.ref)}>
-          <div><div className="row-title">{p.ref} · purchase order</div><div className="row-sub">{p.supplier} · ordered {p.orderDate}</div></div>
-          <div className="row-title" style={{ textAlign: 'right' }}>{money(poTotals(p).grand)}</div>
-          <span className="status warn">{p.status}</span>
-          <Chevron />
-        </div>
-      ))}
-    </>
-  );
-}
+const managerPOs = () => POS.filter(p => p.status === 'Pending Approval');
 
 function BudgetByDepartment() {
   const rows = Object.keys(BUDGETS).map(d => {
@@ -251,7 +298,7 @@ const ROLE_VIEWS = {
       sub: 'Orders, deliveries and discrepancies you are responsible for moving forward.',
       metrics: [
         { label: 'Open PO value', value: money(openPOValue()), big: true, note: 'Committed, not yet closed/cancelled', ws: 'po', go: () => a.showWorkspace('po') },
-        { label: 'POs awaiting approval', value: pendingPOs().length, valueClass: pendingPOs().length ? 'orange' : '', note: 'Pending approval or review', ws: 'po', go: () => a.showWorkspace('po') },
+        { label: 'POs to confirm / approve', value: pendingPOs().length, valueClass: pendingPOs().length ? 'orange' : '', note: 'Imports to confirm, or over RM15k with a Manager', ws: 'po', go: () => a.showWorkspace('po') },
         { label: 'Overdue shipments', value: overdueShipments().length, valueClass: 'orange', note: 'Past expected arrival', ws: 'shipments', go: () => a.showWorkspace('shipments') },
         { label: 'Open discrepancies', value: disc.open.length, valueClass: 'orange', note: Object.keys(disc.bySeverity).map(k => `${disc.bySeverity[k]} ${k.toLowerCase()}`).join(', ') || 'None open', ws: 'receiving', go: a.goToExceptions },
         { label: 'Stock at risk', value: stockAtRisk().length, note: 'At or below reorder point', ws: 'inventory', go: () => a.showWorkspace('inventory') },
@@ -274,15 +321,15 @@ const ROLE_VIEWS = {
       sub: 'Decisions waiting on you, spend against budget, and the issues that need an owner.',
       metrics: [
         { label: 'Requisitions to approve', value: prs.length, valueClass: prs.length ? 'orange' : '', note: money(prs.reduce((s, p) => s + prTotal(p), 0)) + ' requested', ws: 'pipeline', go: () => a.showWorkspace('pipeline') },
-        { label: 'POs awaiting approval', value: pendingPOs().length, valueClass: pendingPOs().length ? 'orange' : '', note: 'High-value or under review', ws: 'po', go: () => a.showWorkspace('po') },
+        { label: 'POs to approve', value: managerPOs().length, valueClass: managerPOs().length ? 'orange' : '', note: 'Over RM15,000 (rule AR-04)', ws: 'po', go: () => a.showWorkspace('po') },
         { label: 'Open PO value', value: money(openPOValue()), big: true, note: 'Committed, not yet closed/cancelled', ws: 'po', go: () => a.showWorkspace('po') },
         { label: 'Budget utilization', value: pct(budget.totalPct), big: true, note: 'Committed + actual ÷ allocated' },
         { label: 'Open discrepancies', value: disc.open.length, valueClass: 'orange', note: Object.keys(disc.bySeverity).map(k => `${disc.bySeverity[k]} ${k.toLowerCase()}`).join(', ') || 'None open', ws: 'receiving', go: a.goToExceptions },
         { label: 'Overdue shipments', value: overdueShipments().length, valueClass: 'orange', note: 'Past expected arrival' },
       ],
       rows: [
-        [{ kind: 'card', title: 'Waiting on your decision', sub: 'Requisitions and purchase orders pending approval', body: <PendingApprovals /> }, 'attention'],
-        [{ title: 'Budget by cost centre', aside: `${Object.keys(BUDGETS).length} cost centres`, body: <BudgetByDepartment /> },
+        [{ kind: 'card', title: 'Budget by cost centre', sub: 'Committed + actual spend against each allocation — check before approving', body: <BudgetByDepartment /> }, 'attention'],
+        [{ title: 'Your recent decisions', aside: 'Budget requests & POs', body: <RecentDecisions /> },
          { title: 'Supplier snapshot', link: { label: 'Full comparison →', ws: 'performance', go: () => a.showWorkspace('performance') }, body: <SupplierSnapshotList /> }],
       ],
     };
@@ -346,7 +393,7 @@ function Panel({ p }) {
   if (p === 'attention') {
     return (
       <section className="subpanel">
-        <div className="subpanel-head"><b>Needs your attention</b><span>{roleAttention(user).length} open</span></div>
+        <div className="subpanel-head"><b>Watch list</b><span>{roleAttention(user).length} open issues · others are handling these</span></div>
         <div className="attention"><AttentionQueue /></div>
       </section>
     );
@@ -381,9 +428,11 @@ export default function Overview() {
   return (
     <>
       <PageHead eyebrow={view.eyebrow} title={view.title} sub={`Welcome back, ${firstName}. ${view.sub}`} />
+      {ROLE_DUTIES[user.role] && <p className="role-duties"><b>Your role</b> {ROLE_DUTIES[user.role]}</p>}
 
+      <YourActions />
 
-      <section className="metrics" style={{ gridTemplateColumns: `repeat(${view.metrics.length},1fr)` }}>
+      <section className="metrics metrics-n" style={{ '--n': view.metrics.length }}>
         {view.metrics.map(m => (
           <Metric key={m.label} label={m.label} value={m.value} note={m.note} valueClass={m.valueClass || undefined}
             valueStyle={m.big ? { fontSize: 19 } : undefined}
@@ -393,8 +442,8 @@ export default function Overview() {
 
       {canAccess(user, 'pipeline') && (
         <section className="pipeline-card" style={{ marginBottom: 18 }}>
-          <div className="panel-head"><div><div className="panel-title">Procurement progress</div><div className="panel-sub">Where every request and order currently sits · click a stage to inspect it</div></div></div>
-          <div style={{ padding: '16px 20px' }}><PipelineProgressStrip /></div>
+          <div className="panel-head"><div><div className="panel-title">Your part of the flow</div><div className="panel-sub">Your steps are highlighted · open a stage to see its records in the pipeline</div></div></div>
+          <div style={{ padding: '16px 20px' }}><FlowMiniMap /></div>
         </section>
       )}
 

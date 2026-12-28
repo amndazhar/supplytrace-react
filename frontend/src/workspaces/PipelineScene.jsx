@@ -1,4 +1,5 @@
 import { EXCEPTIONS } from '@shared/data.js';
+import { stageOwners } from '../lib/access.js';
 
 /* Isometric procurement flow. Layout and interaction come from the prototype's pipelineSceneHtml();
    each stage has an illustration that matches its label. The flow follows the business rule:
@@ -229,14 +230,29 @@ const pathThrough = keys => 'M' + keys.map((k, i) => [...(i > 0 && VIA[k] ? VIA[
 const TO_STORAGE = pathThrough([...MAIN, 'storage']);
 const TO_REPLEN = pathThrough([...MAIN, 'replenishment']);
 
-function Stage({ k, selected, onSelect, shadow, children, name, count, count2 }) {
+function Stage({ k, selected, onSelect, shadow, children, name, count, count2, locked, yours }) {
+  const lockedHere = locked?.has(k);
+  const yoursHere = !lockedHere && yours?.has(k);
+  const cls = `stage${selected === k ? ' selected' : ''}${lockedHere ? ' locked' : ''}${yoursHere ? ' yours' : ''}`;
   return (
-    <g className={`stage${selected === k ? ' selected' : ''}`} data-key={k} tabIndex={0} transform={`translate(${POS[k][0]} ${POS[k][1]})`}
+    <g className={cls} data-key={k} tabIndex={0} transform={`translate(${POS[k][0]} ${POS[k][1]})`}
+      role="button" aria-label={`${name.toLowerCase()}${lockedHere ? ` — handled by ${stageOwners(k)}, not available to you` : yoursHere ? ' — your step' : ''}`}
       onClick={() => onSelect(k)}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(k); } }}>
+      {lockedHere && <title>Handled by {stageOwners(k)}</title>}
       {shadow && <ellipse cx="75" cy="105" rx="72" ry="16" fill="#000" opacity=".08" filter="url(#shadow)" />}
       <path className="side" d="M10 76 L75 42 L140 76 L75 111 Z" /><path className="top" d="M10 76 L75 42 L140 76 L75 111 Z" />
       {children}
+      {yoursHere && (
+        <g className="stage-yours-tag" transform="translate(75 22)">
+          <rect x="-29" y="-9" width="58" height="15" rx="7.5" /><text y="2" textAnchor="middle">YOUR STEP</text>
+        </g>
+      )}
+      {lockedHere && (
+        <g className="stage-lock" transform="translate(126 36)" aria-hidden="true">
+          <circle r="10" /><rect x="-4.5" y="-1.5" width="9" height="7" rx="1.5" /><path d="M-2.8 -1.5 v-2.2 a2.8 2.8 0 0 1 5.6 0 v2.2" />
+        </g>
+      )}
       <text className="stage-name" x="75" y="137" textAnchor="middle">{name}</text>
       <text className="stage-count" x="75" y="151" textAnchor="middle">{count}</text>
       {count2 && <text className="stage-count" x="75" y="164" textAnchor="middle">{count2}</text>}
@@ -244,11 +260,11 @@ function Stage({ k, selected, onSelect, shadow, children, name, count, count2 })
   );
 }
 
-export default function PipelineScene({ data, selected, onSelect, tooltip }) {
+export default function PipelineScene({ data, selected, onSelect, tooltip, locked, yours }) {
   const byKey = {}; data.stages.forEach(s => { byKey[s.key] = s; });
   const g = k => byKey[k] || { count: 0 };
   const activeConn = (a, b) => (g(a).count > 0 && g(b).count > 0) ? ' active' : '';
-  const sp = { selected, onSelect };
+  const sp = { selected, onSelect, locked, yours };
   const appr = g('budget_approval');
   const sentBack = (appr.rejected || 0) + (appr.returned || 0);
   const src = data.sources || {}; // open POs by origin: fromPR / imported / direct / untraced

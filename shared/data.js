@@ -878,6 +878,268 @@ function postGRN({ doRef, operator, lines }){
   return g;
 }
 
+/* ============================= WORKFLOW ACTIONS =============================
+   Every decision a role can take in the UI goes through one of these. Each one checks the
+   role and the record's state (the UI hides what you can't do, but the rule lives here),
+   updates the record and its activity log, and returns { ok, error?, next } where `next`
+   says in one line what happens now and who acts next. */
+const MANAGER = 'Manager / Supervisor', PROCUREMENT = 'Procurement Staff', WAREHOUSE = 'Warehouse Operator';
+const PO_SELF_APPROVE_LIMIT = 15000; // AR-03 / AR-04
+const fail = error => ({ ok: false, error });
+const log = (rec, e) => { (rec.activity = rec.activity || []).push({ t: nowStamp(), e }); };
+
+// Budget is held from submission (committed), kept on approval and released on return/reject —
+// the seed BUDGETS already include the requests that are pending today.
+function reserveBudget(pr, sign){
+  const b = BUDGETS[pr.dept];
+  if (b) b.committed = Math.round((b.committed + sign * prTotal(pr)) * 100) / 100;
+}
+function prRules(pr){
+  const total = prTotal(pr);
+  return APPROVAL_RULES.filter(r => r.active && r.workflow === 'Requisition' &&
+    (r.scope === 'All departments' || (r.scope === 'Procurement department' && pr.dept === 'Procurement' && total > 25000)));
+}
+/** Budget check shown to the approver. Pending requests are already inside `committed`, so add them back. */
+function prBudgetCheck(pr){
+  const b = budgetAvailable(pr.dept);
+  if (!b) return { configured: false, available: null, over: 0 };
+  const held = pr.status === 'Pending Approval' ? prTotal(pr) : 0;
+  const available = b.available + held;
+  return { configured: true, available, over: Math.max(0, prTotal(pr) - available) };
+}
+function nextPRRef(){
+  const num = Math.max(...PRS.map(p => parseInt(p.ref.split('-')[2], 10)).filter(n => n < 10000)) + 1;
+  return `PR-2026-${String(num).padStart(5, '0')}`;
+}
+
+/** New budget request, submitted straight away (or saved as draft). */
+function createPR(user, { dept, justification, requiredBy, supplier, items, fromReplenishment, draft }){
+  if (!user) return fail('Sign in first.');
+  if (!justification || !justification.trim()) return fail('Add a justification.');
+  if (!items.length || items.some(it => !(it.qty > 0) || !(it.unitCost >= 0))) return fail('Every item needs a quantity and cost.');
+  const ref = nextPRRef(), at = nowStamp();
+  const pr = { ref, requester: user.name, dept: dept || user.dept, justification: justification.trim(), requiredBy: requiredBy || 'TBD',
+    supplier: supplier || null, items, status: draft ? 'Draft' : 'Pending Approval', submittedAt: draft ? null : at,
+    approvals: [], attachments: [], activity: [{ t: at, e: `${ref} created by ${user.name}` }] };
+  if (fromReplenishment) pr.fromReplenishment = fromReplenishment;
+  PRS.push(pr);
+  if (!draft) { reserveBudget(pr, 1); log(pr, `Submitted for approval — routed to ${MANAGER}, ${pr.dept}`); }
+  return { ok: true, pr, next: draft ? `${ref} saved as a draft.` : `${ref} sent to a Manager / Supervisor for approval.` };
+}
+
+/** Manager decision on a pending request: Approved | Returned | Rejected. */
+function decidePR(pr, user, { decision, comment = '', overrideReason = '' }){
+  if (!user || user.role !== MANAGER) return fail('Only a Manager / Supervisor can decide budget requests.');
+  if (pr.status !== 'Pending Approval') return fail(`${pr.ref} is ${pr.status}, not pending approval.`);
+  if (user.name === pr.requester) return fail('You raised this request — another Manager must approve it.');
+  if (!['Approved', 'Returned', 'Rejected'].includes(decision)) return fail('Unknown decision.');
+  if (decision !== 'Approved' && !comment.trim()) return fail(`Add a reason — the requester needs to know why it was ${decision.toLowerCase()}.`);
+  const check = prBudgetCheck(pr);
+  if (decision === 'Approved' && check.over > 0 && !overrideReason.trim()) return fail(`Over budget by ${money(check.over)} — give an override reason to approve.`);
+  const at = nowStamp();
+  pr.approvals.push({ approver: user.name, role: `${MANAGER} — ${pr.dept}`, decision, decisionAt: at,
+    comments: comment.trim() || (decision === 'Approved' ? 'Approved.' : ''), rule: prRules(pr).map(r => r.id).join(' + '),
+    amountAtDecision: prTotal(pr), override: decision === 'Approved' && check.over > 0 ? overrideReason.trim() : undefined });
+  if (decision === 'Approved') {
+    pr.status = 'Approved';
+    log(pr, `Approved by ${user.name} — budget reserved${check.over > 0 ? ` (over-budget override: ${overrideReason.trim()})` : ''}`);
+    return { ok: true, next: `${pr.ref} approved — ${money(prTotal(pr))} reserved. Procurement raises the purchase order next.` };
+  }
+  reserveBudget(pr, -1);
+  if (decision === 'Returned') {
+    pr.status = 'Returned for Revision';
+    log(pr, `Returned for revision by ${user.name} — budget hold released`);
+    return { ok: true, next: `${pr.ref} returned to ${pr.requester} to revise and resubmit.` };
+  }
+  pr.status = 'Rejected';
+  log(pr, `Rejected by ${user.name} — budget hold released`);
+  return { ok: true, next: `${pr.ref} rejected. ${pr.requester} is told why; a new request is needed to proceed.` };
+}
+
+/** Requester submits a draft, or revises and resubmits a returned request. */
+function submitPR(pr, user, edits = {}){
+  if (!user || user.name !== pr.requester) return fail(`Only ${pr.requester} (the requester) can submit this request.`);
+  if (pr.status !== 'Draft' && pr.status !== 'Returned for Revision') return fail(`${pr.ref} is ${pr.status}.`);
+  const resubmit = pr.status === 'Returned for Revision';
+  if (edits.justification != null) pr.justification = edits.justification.trim() || pr.justification;
+  if (edits.items) {
+    if (edits.items.some(it => !(it.qty > 0) || !(it.unitCost >= 0))) return fail('Every item needs a quantity and cost.');
+    pr.items = edits.items;
+  }
+  if (resubmit && !(edits.note || '').trim()) return fail('Say what you changed, so the approver can see it.');
+  pr.status = 'Pending Approval';
+  pr.submittedAt = nowStamp();
+  reserveBudget(pr, 1);
+  log(pr, resubmit ? `Revised and resubmitted by ${user.name} — “${edits.note.trim()}”` : `Submitted for approval by ${user.name}`);
+  return { ok: true, next: `${pr.ref} sent to a Manager / Supervisor for approval.` };
+}
+
+/** Procurement turns an approved request into a purchase order (one PR → one PO). */
+function raisePOFromPR(pr, user, { supplier, expectedDelivery }){
+  if (!user || user.role !== PROCUREMENT) return fail('Only Procurement Staff raise purchase orders.');
+  if (pr.status !== 'Approved') return fail('Only an approved request can become a purchase order.');
+  if (pr.convertedToPO) return fail(`${pr.ref} already became ${pr.convertedToPO}.`);
+  if (!supplier) return fail('Choose a supplier.');
+  if (!expectedDelivery) return fail('Set an expected delivery date.');
+  const num = Math.max(...POS.map(p => parseInt(p.ref.split('-')[2], 10))) + 1;
+  const ref = `PO-2026-${String(num).padStart(5, '0')}`;
+  const at = nowStamp();
+  const items = pr.items.map(it => ({ ...it }));
+  const total = sumItems(items);
+  const needsManager = total > PO_SELF_APPROVE_LIMIT;
+  const po = { ref, supplier, originType: 'internal', sourcePR: pr.ref, status: needsManager ? 'Pending Approval' : 'Open', currency: 'MYR',
+    orderDate: at.split(',').slice(0, 2).join(','), expectedDelivery, items, shipping: 0, taxRate: 0, linked: {},
+    createdBy: user.name, approval: needsManager ? null : { approver: user.name, decision: 'Approved', decisionAt: at, rule: 'AR-03', comments: 'Self-approved — within RM15,000.' },
+    activity: [{ t: at, e: `${ref} raised from ${pr.ref} by ${user.name}` }] };
+  log(po, needsManager ? `Over RM15,000 — routed to ${MANAGER} for approval (AR-04)` : `Self-approved under AR-03 and issued to ${supplier}`);
+  POS.push(po);
+  pr.convertedToPO = ref;
+  log(pr, `Converted to ${ref}`);
+  return { ok: true, po, next: needsManager ? `${ref} created — over RM15,000, so a Manager must approve it before it goes to ${supplier}.` : `${ref} issued to ${supplier}. Warehouse receives the goods when they arrive.` };
+}
+
+/** Manager approval of a purchase order over the self-approval limit. */
+function decidePO(po, user, { decision, comment = '' }){
+  if (!user || user.role !== MANAGER) return fail('Only a Manager / Supervisor approves purchase orders over RM15,000.');
+  if (po.status !== 'Pending Approval') return fail(`${po.ref} is ${po.status}.`);
+  if (po.createdBy === user.name) return fail('You raised this PO — another Manager must approve it.');
+  if (decision !== 'Approved' && !comment.trim()) return fail('Add a reason for Procurement.');
+  const at = nowStamp();
+  po.approval = { approver: user.name, decision, decisionAt: at, rule: 'AR-04', comments: comment.trim() || 'Approved.' };
+  if (decision === 'Approved') {
+    po.status = 'Open';
+    log(po, `Approved by ${user.name} (AR-04) and issued to ${po.supplier}`);
+    return { ok: true, next: `${po.ref} approved and issued to ${po.supplier}.` };
+  }
+  po.status = 'Rejected';
+  log(po, `Rejected by ${user.name} — “${comment.trim()}”`);
+  return { ok: true, next: `${po.ref} rejected — returned to Procurement with your reason.` };
+}
+
+/** Procurement cancels a rejected PO; its budget request can then be raised as a new PO. */
+function cancelPO(po, user, reason = ''){
+  if (!user || user.role !== PROCUREMENT) return fail('Only Procurement Staff cancel purchase orders.');
+  if (po.status !== 'Rejected') return fail('Only a rejected PO can be cancelled here.');
+  po.status = 'Cancelled';
+  log(po, `Cancelled by ${user.name}${reason.trim() ? ' — ' + reason.trim() : ''}`);
+  const pr = po.sourcePR ? findPR(po.sourcePR) : null;
+  if (pr && pr.convertedToPO === po.ref) { pr.convertedToPO = null; log(pr, `${po.ref} cancelled — the approved budget can be raised as a new PO`); }
+  return { ok: true, next: pr ? `${po.ref} cancelled — raise a new PO from ${pr.ref} with the changes.` : `${po.ref} cancelled.` };
+}
+
+/** Procurement confirms the header and lines extracted from an imported supplier PO. */
+function confirmImportedPO(po, user){
+  if (!user || user.role !== PROCUREMENT) return fail('Only Procurement Staff confirm imported POs.');
+  if (po.status !== 'Pending Review') return fail(`${po.ref} is ${po.status}.`);
+  po.status = 'Open';
+  log(po, `Extracted header and ${po.items.length} line${po.items.length === 1 ? '' : 's'} confirmed by ${user.name} — PO is now open`);
+  return { ok: true, next: `${po.ref} confirmed — now tracked like any open PO. Warehouse receives it on arrival.` };
+}
+
+/* --- Exceptions: Open → Under Investigation → (Pending Authorization) → Resolved --- */
+const EXCEPTION_NEEDS_SIGNOFF = e => e.severity === 'High' || e.severity === 'Critical';
+function exNote(e, author, text){ e.notes.push({ author, time: nowStamp(), text }); }
+
+function assignException(e, user, assignee){
+  const self = assignee === user?.name;
+  if (!user || !(user.role === MANAGER || (user.role === PROCUREMENT && self))) return fail('Only a Manager assigns exceptions; Procurement can take one themselves.');
+  if (e.status === 'Resolved') return fail(`${e.ref} is already resolved.`);
+  if (!USERS.some(u => u.name === assignee && u.status === 'Active')) return fail('Choose someone to own it.');
+  e.assignedTo = assignee;
+  if (e.status === 'Open') e.status = 'Under Investigation';
+  exNote(e, user.name, self ? `Took ownership.` : `Assigned to ${assignee}.`);
+  return { ok: true, next: `${e.ref} is now owned by ${self ? 'you' : assignee}.` };
+}
+
+function addExceptionNote(e, user, text){
+  if (!user || (user.role !== MANAGER && user.role !== PROCUREMENT)) return fail('Only Procurement or a Manager can add notes.');
+  if (!text || !text.trim()) return fail('Write a note first.');
+  exNote(e, user.name, text.trim());
+  return { ok: true, next: 'Note added.' };
+}
+
+// Settle a resolved exception's effect on its GRN: fewer unresolved items, and held goods released.
+function settleGRN(e){
+  const g = e.grn ? findGRN(e.grn) : null;
+  if (!g) return;
+  const open = EXCEPTIONS.filter(x => x.grn === g.ref && x.status !== 'Resolved').length;
+  g.totals.unresolved = Math.min(g.totals.unresolved, open);
+  if (g.totals.unresolved === 0 || g.exceptionRef === e.ref) {
+    const returned = /return|reject/i.test(e.resolution.decision);
+    g.movements.forEach(m => {
+      if (m.type !== 'Held (unposted)') return;
+      m.type = returned ? 'Returned to supplier' : 'Released';
+      m.to = returned ? 'Returned to supplier' : 'Receiving Dock — ready for putaway';
+    });
+  }
+  if (g.totals.unresolved === 0 && g.status === 'Posted with discrepancies') { g.status = 'Posted'; g.tone = 'good'; }
+  g.activity.push({ t: nowStamp(), e: `${e.ref} resolved — ${e.resolution.decision}` });
+}
+function closeException(e, decision, reason, authorizedBy){
+  e.status = 'Resolved';
+  e.resolvedAt = nowStamp();
+  e.resolution = { decision, reason, authorizedBy, time: e.resolvedAt, proposedBy: e.proposal?.by };
+  e.proposal = null;
+  settleGRN(e);
+}
+
+/** Owner resolves. High/Critical exceptions resolved by Procurement wait for a Manager's sign-off. */
+function resolveException(e, user, { decision, reason }){
+  if (!user || (user.role !== MANAGER && user.role !== PROCUREMENT)) return fail('Only Procurement or a Manager resolves exceptions.');
+  if (e.status === 'Resolved' || e.status === 'Pending Authorization') return fail(`${e.ref} is ${e.status}.`);
+  if (user.role === PROCUREMENT && e.assignedTo !== user.name) return fail('Take ownership of this exception first.');
+  if (!decision) return fail('Choose a resolution.');
+  if (!reason || !reason.trim()) return fail('Explain the resolution.');
+  if (user.role === PROCUREMENT && EXCEPTION_NEEDS_SIGNOFF(e)) {
+    e.status = 'Pending Authorization';
+    e.proposal = { decision, reason: reason.trim(), by: user.name, time: nowStamp() };
+    exNote(e, user.name, `Proposed resolution: ${decision} — ${reason.trim()}`);
+    return { ok: true, next: `${e.severity} exception — sent to a Manager / Supervisor to authorize.` };
+  }
+  exNote(e, user.name, `Resolved: ${decision} — ${reason.trim()}`);
+  closeException(e, decision, reason.trim(), user.name);
+  return { ok: true, next: `${e.ref} resolved.${e.grn ? ` ${e.grn} updated.` : ''}` };
+}
+
+/** Manager signs off (or sends back) a proposed resolution. */
+function authorizeException(e, user, { approve, reason = '' }){
+  if (!user || user.role !== MANAGER) return fail('Only a Manager / Supervisor authorizes resolutions.');
+  if (e.status !== 'Pending Authorization' || !e.proposal) return fail(`${e.ref} has no resolution waiting for sign-off.`);
+  if (!approve && !reason.trim()) return fail('Say what still needs investigating.');
+  if (approve) {
+    const p = e.proposal;
+    exNote(e, user.name, `Authorized resolution: ${p.decision}${reason.trim() ? ' — ' + reason.trim() : ''}`);
+    closeException(e, p.decision, p.reason, user.name);
+    return { ok: true, next: `${e.ref} resolved — authorized by you.` };
+  }
+  exNote(e, user.name, `Sent back for more investigation — ${reason.trim()}`);
+  e.status = 'Under Investigation';
+  e.proposal = null;
+  return { ok: true, next: `${e.ref} sent back to ${e.assignedTo || 'the owner'}.` };
+}
+
+/** Warehouse moves an accepted GRN line from the dock into a bin. */
+function putawayLine(grnRef, productName, bin, user){
+  if (!user || user.role !== WAREHOUSE) return fail('Only a Warehouse Operator puts stock away.');
+  const g = findGRN(grnRef);
+  const line = g && g.lines.find(l => l.name === productName);
+  if (!line) return fail('That GRN line no longer exists.');
+  if (!bin) return fail('Choose a bin.');
+  const moves = g.movements.filter(m => m.product === productName);
+  if (moves.some(m => m.type === 'Putaway')) return fail('Already put away.');
+  if (moves.some(m => m.type === 'Held (unposted)')) return fail('Held for exception review — resolve it first.');
+  const at = nowStamp();
+  g.movements.push({ product: productName, qty: `${line.accepted} ${line.unit}`, from: 'Receiving Dock', to: bin, type: 'Putaway', actor: user.name, time: at });
+  g.activity.push({ t: at, e: `${line.accepted} ${line.unit} ${productName} put away to ${bin} by ${user.name}` });
+  const p = line.sku ? findProduct(line.sku) : null;
+  if (p) {
+    const loc = p.locations.find(l => l.loc === bin && !l.quarantined);
+    if (loc) loc.qty += line.accepted; else p.locations.push({ loc: bin, qty: line.accepted });
+    p.movements.unshift({ type: 'Putaway', qty: line.accepted, from: 'Receiving Dock', to: bin, ref: g.ref, actor: user.name, time: at });
+  }
+  return { ok: true, next: `${productName} put away to ${bin}.` };
+}
+
 function putawayQueue(){
   const items = [];
   GRNS.forEach(g => {
@@ -886,7 +1148,7 @@ function putawayQueue(){
       // Damaged units of a line can go to quarantine while its good units still wait for a bin —
       // so only a Putaway movement (or a hold) settles the line.
       const moves = g.movements.filter(m => m.product === l.name);
-      if (moves.some(m => m.type === 'Putaway')) return;
+      if (moves.some(m => m.type === 'Putaway' || m.type === 'Returned to supplier')) return;
       const movement = moves.find(m => m.type === 'Held (unposted)');
       items.push({
         grn: g.ref, po: g.po, supplier: g.supplier, product: l.name, sku: l.sku || null, unit: l.unit,
@@ -1304,7 +1566,7 @@ function poStage(po){
   // A closed PO has finished its journey — never count it as still being received.
   if (po.status === 'Closed') return { key: 'storage', tone: 'good', sub: 'Completed — PO closed' };
   if (!po.linked || !po.linked.shipment) {
-    return { key: 'purchase_order', tone: po.status.includes('Pending') ? 'warn' : 'good' };
+    return { key: 'purchase_order', tone: po.status === 'Rejected' ? 'bad' : po.status.includes('Pending') ? 'warn' : 'good' };
   }
   if (!po.linked.do) {
     const shp = findShipment(po.linked.shipment);
@@ -1343,7 +1605,7 @@ function prDecisions(list){
 
 // How many open POs entered the pipeline by each route (drives the illustration's entry labels).
 function poSourceCounts(pos){
-  const open = pos.filter(p => p.status !== 'Closed');
+  const open = pos.filter(p => !['Closed', 'Cancelled', 'Rejected'].includes(p.status));
   const by = k => open.filter(p => poSource(p).kind === k).length;
   return { fromPR: by('approved_pr'), imported: by('import'), direct: by('direct'), untraced: by('missing') + by('unapproved_pr') };
 }
@@ -1369,7 +1631,7 @@ function shippingDeliveryStage(b){
 
 function bucketPOsByStage(pos){
   const buckets = { purchase_order: [], shipping: [], delivery_order: [], receiving: [], storage: [] };
-  pos.forEach(po => { const s = poStage(po); buckets[s.key].push({ po, tone: s.tone, sub: s.sub }); });
+  pos.filter(po => po.status !== 'Cancelled').forEach(po => { const s = poStage(po); buckets[s.key].push({ po, tone: s.tone, sub: s.sub }); });
   return buckets;
 }
 
@@ -1394,7 +1656,7 @@ function pipelineOverview(){
   GRNS.filter(g => g.totals.unresolved > 0).forEach(g => attention.push({ type: 'GRN Exception', label: `${g.ref} — ${g.supplier}`, sub: `${g.totals.unresolved} unresolved`, href: `grn-detail.html?ref=${g.ref}`, tone: 'bad' }));
   REPLENISHMENT.forEach(r => attention.push({ type: 'Replenishment', label: `${findProduct(r.sku).name} — reorder recommended`, sub: r.projectedStockout, href: `product-detail.html?sku=${r.sku}`, tone: 'bad' }));
 
-  return { stages, sources, attention, totalPOValue: POS.filter(p => p.status !== 'Closed').reduce((s, p) => s + poTotals(p).grand, 0) };
+  return { stages, sources, attention, totalPOValue: POS.filter(p => !['Closed', 'Cancelled', 'Rejected'].includes(p.status)).reduce((s, p) => s + poTotals(p).grand, 0) };
 }
 
 function supplierPipeline(name){
@@ -1422,6 +1684,8 @@ export {
   BUDGETS, budgetAvailable, PRS, POS, findPR, findPO, poTotals, prTotal,
   SHIPMENTS, DELIVERY_ORDERS, GRNS, findShipment, findDO, findGRN,
   supplierShipments, supplierDOs, supplierGRNs, receivingQueue, putawayQueue, postGRN,
+  createPR, decidePR, submitPR, raisePOFromPR, decidePO, cancelPO, confirmImportedPO, prBudgetCheck, prRules, PO_SELF_APPROVE_LIMIT,
+  assignException, addExceptionNote, resolveException, authorizeException, EXCEPTION_NEEDS_SIGNOFF, putawayLine,
   PRODUCTS, findProduct, productOnHand, productQuarantined, productAvailable,
   ROLES, USERS, APPROVAL_RULES, SUPPLIERS, findSupplier, supplierPOs, supplierProducts, supplierExceptions,
   EXCEPTIONS, findException, RECONCILIATION_RUNS, findRun, findRunByPO, runPending, runExceptionCount, runFinancialExposure,
