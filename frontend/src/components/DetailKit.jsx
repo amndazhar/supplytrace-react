@@ -1,6 +1,8 @@
 /* Shared building blocks for record detail pages (budget request, purchase order).
    Styles: the "prd-" and "act-" sections of styles.css. */
 import { useState } from 'react';
+import { useApp } from '../state/AppState.jsx';
+import { DrawerHead } from './ui.jsx';
 
 const STEP_ICON = { done: '✓', blocked: '✕', returned: '!', skipped: '–' };
 
@@ -45,66 +47,59 @@ export function KeyRows({ rows }) {
   );
 }
 
-/** "Whose turn is it?" panel under a record's header.
-    mine: it's the signed-in user's turn → orange "Your action" + the action controls (children).
-    otherwise: "Waiting on …" so nobody wonders whether they should be doing something. */
-export function ActionPanel({ mine, waitingOn, verb, done, bad, quote, quoteBy, note, children }) {
-  const head = done
-    ? <span className={`act-who ${bad ? 'bad' : 'done'}`}>{bad ? '✕' : '✓'} {done}</span>
-    : mine
-      ? <span className="act-who mine">Your action{verb ? ` — ${verb}` : ''}</span>
-      : <span className="act-who">Waiting on <b>{waitingOn}</b>{verb ? ` to ${verb}` : ''}</span>;
+/** Side drawer for a workflow action — same drawer as "New budget request".
+    children: the context to check (and any inputs); field: optional/required reason box.
+    onConfirm(text) → { ok, error?, next } — an error stays in the drawer; success closes it, toasts `next` and refreshes. */
+export function ActionDrawer({ eyebrow, title, sub, children, field, confirm, danger, onConfirm }) {
+  const { actions } = useApp();
+  const [text, setText] = useState('');
+  const [error, setError] = useState('');
+  const go = () => {
+    const r = onConfirm(text);
+    if (!r.ok) { setError(r.error); return; }
+    actions.closeDrawer();
+    actions.showToast(r.next);
+    actions.rerender();
+  };
   return (
-    <section className={`act-panel${mine ? ' mine' : ''}${done ? (bad ? ' bad' : ' done') : ''}`} aria-label="Next action">
-      <div className="act-head">{head}</div>
-      {quote && <blockquote className="act-quote">“{quote}”{quoteBy && <cite>— {quoteBy}</cite>}</blockquote>}
-      {note && <p className="act-note">{note}</p>}
-      {children && <div className="act-body">{children}</div>}
-    </section>
+    <>
+      <DrawerHead eyebrow={eyebrow} title={title} sub={sub} />
+      <div className="drawer-body act-drawer">
+        {children}
+        {field && (
+          <div className="field-row">
+            <label>{field.label}{field.required ? ' *' : ' (optional)'}</label>
+            <textarea rows={4} value={text} autoFocus onChange={e => { setText(e.target.value); setError(''); }} placeholder={field.placeholder || ''} />
+            {field.hint && <small className="act-hint">{field.hint}</small>}
+          </div>
+        )}
+        {error && <p className="act-error" role="alert">{error}</p>}
+        <div className="act-buttons">
+          <button type="button" className={`btn ${danger ? 'danger' : 'primary'}`} onClick={go}>{confirm}</button>
+          <button type="button" className="btn" onClick={actions.closeDrawer}>Cancel</button>
+        </div>
+      </div>
+    </>
   );
 }
 
-/** Buttons for a decision. An option with `ask` opens a required text box before it confirms.
-    options: [{ key, label, primary?, danger?, ask?: 'Reason for returning' }]
-    onSubmit(key, text) → { ok, error } — an error is shown inline and the form stays open. */
-export function DecisionForm({ options, onSubmit, children }) {
-  const [open, setOpen] = useState(null);
-  const [text, setText] = useState('');
-  const [error, setError] = useState('');
-  const go = (o, t) => {
-    const r = onSubmit(o.key, t);
-    if (r && !r.ok) setError(r.error);
-  };
-  const pick = o => {
-    setError('');
-    if (o.ask) { setOpen(o); setText(''); return; }
-    go(o, '');
-  };
+/** Header buttons for the actions that are yours: [{ label, primary?, danger?, onClick }] */
+export function HeadActions({ status, tone, buttons = [], children }) {
   return (
-    <div className="act-form">
+    <div className="prd-head-actions">
       {children}
-      {!open && (
-        <div className="act-buttons">
-          {options.map(o => <button key={o.key} type="button" className={`btn${o.primary ? ' primary' : ''}${o.danger ? ' danger' : ''}`} onClick={() => pick(o)}>{o.label}</button>)}
-        </div>
-      )}
-      {open && (
-        <div className="act-ask">
-          <label>{open.ask}<span aria-hidden="true"> *</span>
-            <textarea rows={3} value={text} autoFocus onChange={e => setText(e.target.value)} placeholder={open.placeholder || ''} />
-          </label>
-          <div className="act-buttons">
-            <button type="button" className={`btn${open.danger ? ' danger' : ' primary'}`} onClick={() => go(open, text)}>{open.confirm || open.label}</button>
-            <button type="button" className="btn" onClick={() => { setOpen(null); setError(''); }}>Cancel</button>
-          </div>
-        </div>
-      )}
-      {error && <p className="act-error" role="alert">{error}</p>}
+      {status && <span className={`status prd-status ${tone}`}>{status}</span>}
+      {buttons.map(b => <button key={b.label} type="button" className={`btn${b.primary ? ' primary' : ''}${b.danger ? ' danger' : ''}`} onClick={b.onClick}>{b.label}</button>)}
     </div>
   );
 }
 
 /** One-line "what happens next" callout under the progress bar. tone: warn | bad | good | info */
-export function NextStep({ tone = 'info', children }) {
-  return <div className={`prd-next ${tone}`}><b>Next step</b><span>{children}</span></div>;
+export function NextStep({ tone = 'info', label = 'Next step', quote, quoteBy, children }) {
+  return (
+    <div className={`prd-next ${tone}`}>
+      <b>{label}</b>
+      <span>{children}{quote && <span className="prd-next-quote"><q>{quote}</q>{quoteBy && <cite> — {quoteBy}</cite>}</span>}</span>
+    </div>
+  );
 }

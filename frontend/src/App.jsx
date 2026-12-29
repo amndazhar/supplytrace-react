@@ -47,7 +47,9 @@ function ToastHost() {
 function Shell() {
   const { nav } = useApp();
   const { user } = useAuth();
-  const ws = WORKSPACES[nav.workspace] ? nav.workspace : 'overview';
+  const asked = WORKSPACES[nav.workspace] ? nav.workspace : 'overview';
+  // Procurement, Warehouse and Managers have one Overview: the operational flow page.
+  const ws = asked === 'overview' && canAccess(user, 'pipeline') ? 'pipeline' : asked;
   const Workspace = WORKSPACES[ws];
   return (
     <>

@@ -6,7 +6,7 @@ import {
 import { useApp } from '../state/AppState.jsx';
 import { useAuth } from '../state/AuthState.jsx';
 import { DetailHead } from '../components/ui.jsx';
-import { ActionPanel, Card, DecisionForm, Fact, Journey } from '../components/DetailKit.jsx';
+import { ActionDrawer, Card, Fact, HeadActions, Journey, KeyRows, NextStep } from '../components/DetailKit.jsx';
 import NewPrDrawer from '../components/NewPrDrawer.jsx';
 import { initials, roleCode } from '../lib/access.js';
 import { MANAGER, actorLabel, isMyTurn, nextActor, statusTone } from '../lib/workflow.js';
@@ -147,144 +147,156 @@ function LinkedPOCard({ pr, po }) {
 const toDisplayDate = iso => new Date(iso + 'T00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const toIsoDate = str => { const d = new Date(str); return isNaN(d) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
-/** Manager: approve / return / reject, with the budget check right above the buttons. */
-function ApproveControls({ pr, user, done }) {
+const reqSummary = pr => [
+  ['Requested by', `${pr.requester} · ${pr.dept}`],
+  ['Amount', <b>{money(prTotal(pr))}</b>],
+  ['Required by', pr.requiredBy || '—'],
+];
+
+function BudgetCheck({ pr }) {
   const check = prBudgetCheck(pr);
   const over = check.over > 0;
   return (
-    <DecisionForm
-      options={[
-        { key: 'Approved', label: 'Approve', primary: true, ask: over ? `Over budget by ${money(check.over)} — override reason` : null, confirm: 'Approve with override' },
-        { key: 'Returned', label: 'Return for revision', ask: 'What should the requester change?', placeholder: 'e.g. Attach a quotation and confirm the quantity' },
-        { key: 'Rejected', label: 'Reject', danger: true, ask: 'Reason for rejecting', confirm: 'Reject request' },
-      ]}
-      onSubmit={(decision, text) => done(decidePR(pr, user, decision === 'Approved' ? { decision, overrideReason: text } : { decision, comment: text }))}>
-      <p className={`act-check ${!check.configured ? 'warn' : over ? 'bad' : 'good'}`}>
-        {!check.configured ? `No budget is configured for ${pr.dept} — check before approving.`
-          : over ? `Over budget: ${pr.dept} has ${money(check.available)} available for this ${money(prTotal(pr))} request.`
-          : `Fits the budget: ${money(check.available)} available in ${pr.dept} for this ${money(prTotal(pr))} request.`}
-      </p>
-    </DecisionForm>
+    <p className={`act-check ${!check.configured ? 'warn' : over ? 'bad' : 'good'}`}>
+      {!check.configured ? `No budget is configured for ${pr.dept} — check before approving.`
+        : over ? `Over budget by ${money(check.over)} — ${pr.dept} has ${money(check.available)} available. Approving needs an override reason.`
+        : `Fits the budget — ${money(check.available)} available in ${pr.dept}.`}
+    </p>
   );
 }
 
-/** Requester: edit the returned/draft request and send it (back) for approval. */
-function ReviseControls({ pr, user, done }) {
+function ApproveDrawer({ pr, user }) {
+  const over = prBudgetCheck(pr).over > 0;
+  return (
+    <ActionDrawer eyebrow="Approve budget request" title={pr.ref} sub="Approving reserves the budget; Procurement then raises the purchase order."
+      confirm={over ? 'Approve with override' : 'Approve request'}
+      field={over ? { label: 'Override reason', required: true, placeholder: 'Why this can go ahead over budget' } : { label: 'Comment for the requester', placeholder: 'e.g. Approved against Q4 allocation' }}
+      onConfirm={text => decidePR(pr, user, over ? { decision: 'Approved', overrideReason: text, comment: text } : { decision: 'Approved', comment: text })}>
+      <KeyRows rows={reqSummary(pr)} />
+      <BudgetCheck pr={pr} />
+    </ActionDrawer>
+  );
+}
+
+function ReasonDrawer({ pr, user, decision }) {
+  const reject = decision === 'Rejected';
+  return (
+    <ActionDrawer eyebrow={reject ? 'Reject budget request' : 'Return for revision'} title={pr.ref}
+      sub={reject ? 'The request closes and never becomes a PO. The requester sees your reason.' : `${pr.requester} gets it back to edit and resubmit. The budget hold is released meanwhile.`}
+      confirm={reject ? 'Reject request' : 'Return to requester'} danger={reject}
+      field={{ label: reject ? 'Reason for rejecting' : 'What should the requester change?', required: true, placeholder: reject ? '' : 'e.g. Attach a quotation and confirm the quantity' }}
+      onConfirm={text => decidePR(pr, user, { decision, comment: text })}>
+      <KeyRows rows={reqSummary(pr)} />
+    </ActionDrawer>
+  );
+}
+
+function ReviseDrawer({ pr, user }) {
   const resubmit = pr.status === 'Returned for Revision';
+  const last = pr.approvals[pr.approvals.length - 1];
   const [why, setWhy] = useState(pr.justification);
   const [items, setItems] = useState(pr.items.map(it => ({ ...it })));
-  const [note, setNote] = useState('');
-  const [error, setError] = useState('');
   const set = (i, k, v) => setItems(items.map((it, j) => (j === i ? { ...it, [k]: v } : it)));
-  const total = items.reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.unitCost) || 0), 0);
-  const send = () => {
-    const r = done(submitPR(pr, user, { justification: why, note, items: items.map(it => ({ ...it, qty: Number(it.qty), unitCost: Number(it.unitCost) })) }));
-    if (!r.ok) setError(r.error);
-  };
+  const total = items.reduce((t, it) => t + (Number(it.qty) || 0) * (Number(it.unitCost) || 0), 0);
   return (
-    <div className="act-form">
-      <div className="act-edit">
-        {items.map((it, i) => (
-          <div key={i} className="act-edit-line">
-            <span>{it.desc}</span>
-            <label>Qty<input type="number" min="1" value={it.qty} onChange={e => set(i, 'qty', e.target.value)} /></label>
-            <label>Unit cost (RM)<input type="number" min="0" step="0.01" value={it.unitCost} onChange={e => set(i, 'unitCost', e.target.value)} /></label>
-          </div>
-        ))}
-        <label>Justification<textarea rows={2} value={why} onChange={e => setWhy(e.target.value)} /></label>
-        {resubmit && <label>What did you change?<span aria-hidden="true"> *</span><textarea rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder="The approver sees this with your resubmission" /></label>}
-        <p className="act-note">New total <b>{money(total)}</b></p>
-      </div>
-      <div className="act-buttons"><button type="button" className="btn primary" onClick={send}>{resubmit ? 'Resubmit for approval' : 'Submit for approval'}</button></div>
-      {error && <p className="act-error" role="alert">{error}</p>}
-    </div>
+    <ActionDrawer eyebrow={resubmit ? 'Revise & resubmit' : 'Submit for approval'} title={pr.ref} sub="It goes to a Manager / Supervisor for a decision."
+      confirm={resubmit ? 'Resubmit for approval' : 'Submit for approval'}
+      field={resubmit ? { label: 'What did you change?', required: true, placeholder: 'The approver sees this with your resubmission' } : null}
+      onConfirm={note => submitPR(pr, user, { justification: why, note, items: items.map(it => ({ ...it, qty: Number(it.qty), unitCost: Number(it.unitCost) })) })}>
+      {resubmit && last?.comments && <blockquote className="prd-quote act-drawer-quote">“{last.comments}” <cite>— {last.approver}</cite></blockquote>}
+      {items.map((it, i) => (
+        <div key={i} className="act-edit-line">
+          <div className="field-row"><label>Item</label><input value={it.desc} readOnly /></div>
+          <div className="field-row"><label>Qty ({it.unit})</label><input type="number" min="1" value={it.qty} onChange={e => set(i, 'qty', e.target.value)} /></div>
+          <div className="field-row"><label>Unit cost (RM)</label><input type="number" min="0" step="0.01" value={it.unitCost} onChange={e => set(i, 'unitCost', e.target.value)} /></div>
+        </div>
+      ))}
+      <div className="field-row"><label>Justification</label><textarea rows={3} value={why} onChange={e => setWhy(e.target.value)} /></div>
+      <p className="act-note">New total <b>{money(total)}</b></p>
+    </ActionDrawer>
   );
 }
 
-/** Procurement: turn the approved request into a purchase order. */
-function RaisePOControls({ pr, user, done }) {
-  const active = SUPPLIERS.filter(s => s.status === 'Active');
-  const [supplier, setSupplier] = useState(pr.supplier && active.some(s => s.name === pr.supplier) ? pr.supplier : '');
+function RaisePODrawer({ pr, user }) {
+  const active = SUPPLIERS.filter(x => x.status === 'Active');
+  const [supplier, setSupplier] = useState(pr.supplier && active.some(x => x.name === pr.supplier) ? pr.supplier : '');
   const [date, setDate] = useState(toIsoDate(pr.requiredBy));
-  const [error, setError] = useState('');
   const total = prTotal(pr);
   const needsManager = total > PO_SELF_APPROVE_LIMIT;
-  const send = () => {
-    const r = done(raisePOFromPR(pr, user, { supplier, expectedDelivery: date ? toDisplayDate(date) : '' }));
-    if (!r.ok) setError(r.error);
-  };
   return (
-    <div className="act-form">
-      <div className="act-edit act-edit-row">
-        <label>Supplier<select value={supplier} onChange={e => setSupplier(e.target.value)}>
+    <ActionDrawer eyebrow="Raise purchase order" title={`From ${pr.ref}`} sub="Items and quantities come from the approved request."
+      confirm={needsManager ? 'Raise & send for approval' : 'Raise & issue PO'}
+      onConfirm={() => raisePOFromPR(pr, user, { supplier, expectedDelivery: date ? toDisplayDate(date) : '' })}>
+      <KeyRows rows={[...reqSummary(pr), ['Items', pr.items.map(it => `${it.qty} ${it.unit} · ${it.desc}`).join(', ')]]} />
+      <div className="field-row"><label>Supplier *</label>
+        <select value={supplier} onChange={e => setSupplier(e.target.value)}>
           <option value="">Choose a supplier…</option>
-          {active.map(s => <option key={s.name} value={s.name}>{s.name}{s.leadTimeDays ? ` · ${s.leadTimeDays}-day lead time` : ''}</option>)}
-        </select></label>
-        <label>Expected delivery<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
+          {active.map(x => <option key={x.name} value={x.name}>{x.name}{x.leadTimeDays ? ` · ${x.leadTimeDays}-day lead time` : ''}</option>)}
+        </select>
       </div>
+      <div className="field-row"><label>Expected delivery *</label><input type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
       <p className={`act-check ${needsManager ? 'warn' : 'good'}`}>
         {needsManager
-          ? `${money(total)} is over RM15,000 — the PO goes to a Manager / Supervisor to approve before it is sent (rule AR-04).`
-          : `${money(total)} is within RM15,000 — you approve it yourself and it is issued straight away (rule AR-03).`}
+          ? 'Over RM15,000 — a Manager / Supervisor approves the PO before it is sent (rule AR-04).'
+          : 'Within RM15,000 — you approve it yourself and it is issued straight away (rule AR-03).'}
       </p>
-      <div className="act-buttons"><button type="button" className="btn primary" onClick={send}>Raise purchase order</button></div>
-      {error && <p className="act-error" role="alert">{error}</p>}
-    </div>
+    </ActionDrawer>
   );
 }
 
-function PRActions({ pr, po }) {
-  const { actions } = useApp();
-  const { user } = useAuth();
+/** Whose turn it is on this request: header buttons (only yours) + the "Next step" line. */
+function prTurn(pr, po, user, actions) {
   const actor = nextActor('pr', pr);
   const mine = isMyTurn(user, 'pr', pr);
   const last = pr.approvals[pr.approvals.length - 1];
-  const done = r => {
-    if (r.ok) { actions.showToast(r.next); actions.rerender(); }
-    return r;
-  };
-  const props = { pr, user, done };
+  const open = node => () => actions.openDrawer(node);
+  const waiting = (verb, extra = '') => <>Waiting on <b>{actorLabel(actor)}</b> to {verb}.{extra && ' ' + extra}</>;
 
-  if (pr.status === 'Approved' && po) {
-    return <ActionPanel done={`Approved by ${last?.approver || 'a Manager'} — became ${po.ref}`} note="Nothing waiting on anyone here; follow the order on the purchase order." />;
-  }
-  if (pr.status === 'Rejected') {
-    const canRaise = ['PROC', 'MGR'].includes(roleCode(user));
-    return (
-      <ActionPanel done={`Rejected by ${last?.approver || 'a Manager'}${last?.decisionAt ? ' · ' + last.decisionAt : ''}`} bad quote={last?.comments} quoteBy={last?.approver}
-        note="A rejected request is closed and never becomes a purchase order. To go ahead, raise a new request that addresses the reason.">
-        {canRaise && <div className="act-buttons"><button type="button" className="btn" onClick={() => actions.openDrawer(<NewPrDrawer preset={{ desc: pr.items[0]?.desc, dept: pr.dept, qty: pr.items[0]?.qty, unitCost: pr.items[0]?.unitCost, unit: pr.items[0]?.unit }} />)}>Start a new request</button></div>}
-      </ActionPanel>
-    );
-  }
   if (pr.status === 'Pending Approval') {
     if (user.role === MANAGER && user.name === pr.requester) {
-      return <ActionPanel waitingOn="another Manager / Supervisor" verb="approve it" note="You raised this request, so you can't approve it yourself." />;
+      return { next: { tone: 'info', body: <>Waiting on <b>another Manager / Supervisor</b> — you raised this request, so you can't approve it yourself.</> } };
     }
-    return (
-      <ActionPanel mine={mine} verb={mine ? 'approve, return or reject this request' : actor.verb} waitingOn={actorLabel(actor)}
-        note={mine ? 'Returning or rejecting needs a reason — the requester sees it here.' : `Submitted ${pr.submittedAt || ''}. The decision and any comment appear here.`}>
-        {mine && <ApproveControls {...props} />}
-      </ActionPanel>
-    );
+    if (mine) return {
+      buttons: [
+        { label: 'Reject', danger: true, onClick: open(<ReasonDrawer pr={pr} user={user} decision="Rejected" />) },
+        { label: 'Return for revision', onClick: open(<ReasonDrawer pr={pr} user={user} decision="Returned" />) },
+        { label: 'Approve', primary: true, onClick: open(<ApproveDrawer pr={pr} user={user} />) },
+      ],
+      next: { tone: 'warn', label: 'Your action', body: <>Approve, return or reject this request. <BudgetHint pr={pr} /></> },
+    };
+    return { next: { tone: 'info', body: waiting(actor.verb, pr.submittedAt ? `Submitted ${pr.submittedAt}.` : '') } };
   }
   if (pr.status === 'Returned for Revision' || pr.status === 'Draft') {
     const returned = pr.status === 'Returned for Revision';
-    return (
-      <ActionPanel mine={mine} verb={mine ? (returned ? 'revise and resubmit' : 'submit for approval') : actor.verb} waitingOn={actorLabel(actor)}
-        quote={returned ? last?.comments : null} quoteBy={returned ? `${last?.approver}, returned ${last?.decisionAt}` : null}
-        note={!mine && returned ? 'Only the requester can revise and resubmit.' : null}>
-        {mine && <ReviseControls {...props} />}
-      </ActionPanel>
-    );
+    const quote = returned ? { quote: last?.comments, quoteBy: last?.approver } : {};
+    if (mine) return {
+      buttons: [{ label: returned ? 'Revise & resubmit' : 'Submit for approval', primary: true, onClick: open(<ReviseDrawer pr={pr} user={user} />) }],
+      next: { tone: returned ? 'bad' : 'warn', label: 'Your action', body: returned ? 'Returned to you — revise the request and resubmit it.' : 'This draft hasn’t been submitted yet.', ...quote },
+    };
+    return { next: { tone: 'warn', body: waiting(actor.verb), ...quote } };
   }
-  // Approved, no PO yet
-  return (
-    <ActionPanel mine={mine} verb={mine ? 'raise the purchase order' : actor.verb} waitingOn={actorLabel(actor)}
-      note={mine ? null : `Approved by ${last?.approver || 'a Manager'}. Procurement Staff turn it into a purchase order.`}>
-      {mine && <RaisePOControls {...props} />}
-    </ActionPanel>
-  );
+  if (pr.status === 'Rejected') {
+    const canRaise = ['PROC', 'MGR'].includes(roleCode(user));
+    const it = pr.items[0] || {};
+    return {
+      buttons: canRaise ? [{ label: 'Start a new request', onClick: open(<NewPrDrawer preset={{ desc: it.desc, dept: pr.dept, qty: it.qty, unitCost: it.unitCost, unit: it.unit }} />) }] : [],
+      next: { tone: 'bad', label: 'Closed', body: `Rejected by ${last?.approver || 'a Manager'} — it won't become a purchase order. To go ahead, raise a new request that addresses the reason.`, quote: last?.comments, quoteBy: last?.approver },
+    };
+  }
+  if (pr.status === 'Approved' && !po) {
+    if (mine) return {
+      buttons: [{ label: 'Raise purchase order', primary: true, onClick: open(<RaisePODrawer pr={pr} user={user} />) }],
+      next: { tone: 'warn', label: 'Your action', body: `Approved by ${last?.approver || 'a Manager'} — raise the purchase order.` },
+    };
+    return { next: { tone: 'info', body: waiting(actor.verb) } };
+  }
+  return { buttons: po ? [{ label: `View ${po.ref}`, primary: true, onClick: () => actions.navigateToPO(po.ref) }] : [] };
+}
+
+function BudgetHint({ pr }) {
+  const c = prBudgetCheck(pr);
+  if (!c.configured) return <>No budget is configured for {pr.dept}.</>;
+  return c.over > 0 ? <>Over budget by <b>{money(c.over)}</b> — approving needs an override reason.</> : <>Fits the budget ({money(c.available)} available in {pr.dept}).</>;
 }
 
 export default function PRDetail({ pr }) {
@@ -293,19 +305,19 @@ export default function PRDetail({ pr }) {
   const total = prTotal(pr);
   const requester = USERS.find(u => u.name === pr.requester);
   const tone = statusTone(pr.status);
+  const { user } = useAuth();
+  const turn = prTurn(pr, po, user, actions);
 
   return (
     <div className="prd">
-      <DetailHead backLabel="Back to pipeline" eyebrow="Budget request" title={pr.ref} sub={`${pr.requester} · ${pr.dept}${pr.supplier ? ' · ' + pr.supplier : ''}`}>
-        <div className="prd-head-actions">
-          <span className={`status prd-status ${tone}`}>{pr.status}</span>
-          {po && <button className="btn primary" onClick={() => actions.navigateToPO(po.ref)}>View {po.ref}</button>}
-        </div>
+      <DetailHead backLabel="Back to overview" eyebrow="Budget request" title={pr.ref} sub={`${pr.requester} · ${pr.dept}${pr.supplier ? ' · ' + pr.supplier : ''}`}>
+        <HeadActions status={pr.status} tone={tone} buttons={turn.buttons} />
       </DetailHead>
 
-      <PRActions pr={pr} po={po} />
-
-      <section className="prd-card prd-journey-card"><Journey steps={journeySteps(pr, po)} label="Request progress" /></section>
+      <section className="prd-card prd-journey-card">
+        <Journey steps={journeySteps(pr, po)} label="Request progress" />
+        {turn.next && <NextStep tone={turn.next.tone} label={turn.next.label} quote={turn.next.quote} quoteBy={turn.next.quoteBy}>{turn.next.body}</NextStep>}
+      </section>
 
       <section className="prd-facts">
         <Fact label="Estimated total" strong>{money(total)}</Fact>

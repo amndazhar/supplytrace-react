@@ -230,13 +230,14 @@ const pathThrough = keys => 'M' + keys.map((k, i) => [...(i > 0 && VIA[k] ? VIA[
 const TO_STORAGE = pathThrough([...MAIN, 'storage']);
 const TO_REPLEN = pathThrough([...MAIN, 'replenishment']);
 
-function Stage({ k, selected, onSelect, shadow, children, name, count, count2, locked, yours }) {
+function Stage({ k, selected, onSelect, shadow, children, name, count, count2, locked, yours, mine }) {
   const lockedHere = locked?.has(k);
+  const mineHere = !lockedHere ? (mine?.[k] || 0) : 0;
   const yoursHere = !lockedHere && yours?.has(k);
-  const cls = `stage${selected === k ? ' selected' : ''}${lockedHere ? ' locked' : ''}${yoursHere ? ' yours' : ''}`;
+  const cls = `stage${selected === k ? ' selected' : ''}${lockedHere ? ' locked' : ''}${yoursHere ? ' yours' : ''}${mineHere ? ' has-mine' : ''}`;
   return (
     <g className={cls} data-key={k} tabIndex={0} transform={`translate(${POS[k][0]} ${POS[k][1]})`}
-      role="button" aria-label={`${name.toLowerCase()}${lockedHere ? ` — handled by ${stageOwners(k)}, not available to you` : yoursHere ? ' — your step' : ''}`}
+      role="button" aria-label={`${name.toLowerCase()}${lockedHere ? ` — handled by ${stageOwners(k)}, not available to you` : yoursHere ? ' — your step' : ''}${mineHere ? ` — ${mineHere} action${mineHere === 1 ? '' : 's'} for you` : ''}`}
       onClick={() => onSelect(k)}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(k); } }}>
       {lockedHere && <title>Handled by {stageOwners(k)}</title>}
@@ -246,6 +247,12 @@ function Stage({ k, selected, onSelect, shadow, children, name, count, count2, l
       {yoursHere && (
         <g className="stage-yours-tag" transform="translate(75 22)">
           <rect x="-29" y="-9" width="58" height="15" rx="7.5" /><text y="2" textAnchor="middle">YOUR STEP</text>
+        </g>
+      )}
+      {mineHere > 0 && (
+        <g className="stage-mine" transform="translate(128 38)">
+          <title>{mineHere} action{mineHere === 1 ? '' : 's'} waiting on you</title>
+          <circle r="12" /><text y="4" textAnchor="middle">{mineHere}</text>
         </g>
       )}
       {lockedHere && (
@@ -260,11 +267,11 @@ function Stage({ k, selected, onSelect, shadow, children, name, count, count2, l
   );
 }
 
-export default function PipelineScene({ data, selected, onSelect, tooltip, locked, yours }) {
+export default function PipelineScene({ data, selected, onSelect, tooltip, locked, yours, mine }) {
   const byKey = {}; data.stages.forEach(s => { byKey[s.key] = s; });
   const g = k => byKey[k] || { count: 0 };
   const activeConn = (a, b) => (g(a).count > 0 && g(b).count > 0) ? ' active' : '';
-  const sp = { selected, onSelect, locked, yours };
+  const sp = { selected, onSelect, locked, yours, mine };
   const appr = g('budget_approval');
   const sentBack = (appr.rejected || 0) + (appr.returned || 0);
   const src = data.sources || {}; // open POs by origin: fromPR / imported / direct / untraced

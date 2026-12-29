@@ -80,8 +80,9 @@ export function workspaceRoles(workspace) {
   return (WORKSPACE_ACCESS[workspace] || []).map(code => Object.keys(ROLE_CODE).find(r => ROLE_CODE[r] === code));
 }
 
-/** First workspace this user may open (overview for every role today). */
+/** Where a role lands: the operational flow page for Procurement / Warehouse / Managers, else the first page it may open. */
 export function homeWorkspace(user) {
+  if (canAccess(user, 'pipeline')) return 'pipeline';
   return Object.keys(WORKSPACE_ACCESS).find(ws => canAccess(user, ws)) || 'overview';
 }
 

@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  EXCEPTIONS, POS, PRS, REPLENISHMENT, SHIPMENTS, SUPPLIERS,
-  findDO, findGRN, findPR, findProduct, findShipment, money, pipelineOverview, poSource, poTotals, prTotal, receivingQueue, supplierExceptions, supplierPipeline,
+  POS, PRS, REPLENISHMENT, SHIPMENTS, SUPPLIERS,
+  findDO, findGRN, findPR, findProduct, findShipment, money, pipelineOverview, poSource, poTotals, prTotal, putawayQueue, receivingQueue, supplierPipeline,
 } from '@shared/data.js';
 import { useApp } from '../state/AppState.jsx';
 import { useAuth } from '../state/AuthState.jsx';
-import { canAccess, canOpenStage, isYourStep, roleAttention, roleCode, stageOwners } from '../lib/access.js';
+import { canAccess, canOpenStage, isYourStep, roleCode, stageOwners } from '../lib/access.js';
 import { EmptyState, Metric, PageHead } from '../components/ui.jsx';
 import NewPrDrawer from '../components/NewPrDrawer.jsx';
-import { actorLabel, isMyTurn, nextActor, statusTone } from '../lib/workflow.js';
+import BudgetDrawer from '../components/BudgetDrawer.jsx';
+import YourActions from '../components/YourActions.jsx';
+import { budgetUtilization, openDiscrepancies, openPOs, openPOValue, overdueShipments, stockAtRisk } from '../lib/metrics.js';
+import { whOverallStats } from '../lib/warehouse.js';
+import { ROLE_DUTIES, actionCountsByStage, actorLabel, isMyTurn, nextActor, statusTone } from '../lib/workflow.js';
 import PipelineScene from './PipelineScene.jsx';
 import PRDetail from './PRDetail.jsx';
 
@@ -30,28 +34,6 @@ const subFor = scope => scope === 'all'
 
 function currentPipelineData(scope) { return scope === 'all' ? pipelineOverview() : supplierPipeline(scope); }
 
-function PipelineMetrics({ scope }) {
-  const d = currentPipelineData(scope);
-  if (scope === 'all') {
-    const rq = receivingQueue();
-    return (
-      <>
-        <Metric label="Active purchase orders" value={POS.filter(p => !['Closed', 'Cancelled', 'Rejected'].includes(p.status)).length} note={`Across ${SUPPLIERS.length} suppliers`} />
-        <Metric label="Shipments in transit" value={SHIPMENTS.filter(s => s.status === 'In Transit').length} note={<><span className="dot" />tracked live</>} />
-        <Metric label="Expected deliveries" value={SHIPMENTS.filter(s => s.status === 'Expected').length} note="Not yet dispatched" />
-        <Metric label="Receiving to complete" value={rq.length} note={`${rq.filter(q => !q.receivable).length} blocked`} />
-        <Metric label="Exceptions" value={EXCEPTIONS.filter(e => e.status !== 'Resolved').length} valueClass="orange" note="Require attention" />
-      </>
-    );
-  }
-  return (
-    <>
-      <Metric label="Active purchase orders" value={d.poCount} note={scope} />
-      <Metric label="Total PO value" value={money(d.totalValue)} note="All stages" />
-      <Metric label="Stages with activity" value={d.stages.filter(s => s.count > 0).length} note="of 8 pipeline stages" />
-    </>
-  );
-}
 
 // Status → pill colour for the records table.
 function recordTone(status = '') {
@@ -445,7 +427,6 @@ function PipelineMain() {
   const locked = new Set(STAGE_KEYS.filter(k => !canOpenStage(user, k)));
   const yours = new Set(STAGE_KEYS.filter(k => isYourStep(user, k)));
   const canRequest = ['PROC', 'MGR'].includes(roleCode(user));
-  const attention = roleAttention(user, pipelineOverview().attention);
   const scope = nav.pipelineScope;
   // 'delivery_order' was merged into 'shipping' (Shipping & delivery) — keep old saved sessions working.
   const openStage = nav.pipelineOpenStage === 'delivery_order' ? 'shipping' : nav.pipelineOpenStage;
@@ -461,7 +442,6 @@ function PipelineMain() {
   }, [detailOpen, selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const data = currentPipelineData(scope);
-  const overview = pipelineOverview();
   const stageOf = k => data.stages.find(s => s.key === k) || { count: 0 };
   const sel = stageOf(selected);
   // Storage is counted in items stored, not deliveries, so the header matches its table.
@@ -492,28 +472,43 @@ function PipelineMain() {
 
   const meta = STAGE_META[selected] || { label: selected };
 
+  const mine = actionCountsByStage(user);
+  const firstName = user.name.split(' ')[0];
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+
   return (
     <>
-      <PageHead eyebrow="Supply chain control centre" title="Procurement pipeline" sub="Follow every order from budget approval to its final warehouse location.">
+      <PageHead eyebrow={ROLE_EYEBROW[user.role] || 'Operations'} title={`${greeting}, ${firstName}`} sub={ROLE_DUTIES[user.role]}>
         <div className="head-controls">
-          <select id="supplierFilter" aria-label="Select supplier" value={scope} onChange={(e) => setScope(e.target.value)}>
+          <select id="supplierFilter" aria-label="Show the flow for one supplier" value={scope} onChange={(e) => setScope(e.target.value)}>
             <option value="all">All suppliers</option>
             {SUPPLIERS.map(s => <option key={s.name} value={s.name}>{s.name}</option>)}
           </select>
-          <button className="btn" id="resetBtn" onClick={() => setScope('all')}>Reset view</button>
           {canRequest && <button className="btn primary" onClick={() => actions.openDrawer(<NewPrDrawer />)}>＋ New budget request</button>}
         </div>
       </PageHead>
-      <section className="metrics" id="pipelineMetrics"><PipelineMetrics scope={scope} /></section>
-      <section className="pipeline-card">
-        <div className="panel-head">
-          <div><div className="panel-title" id="pipelineTitle">{header.title}</div><div className="panel-sub" id="pipelineSubtitle">{header.sub}</div></div>
-        </div>
-        <div className="scene-wrap" id="sceneView">
-          <PipelineScene data={data} selected={detailOpen ? selected : null} onSelect={selectStage} tooltip={tooltip} locked={locked} yours={yours} />
-        </div>
-      </section>
-      {/* Stage details open below the illustration (not in place of it), so both can be compared. */}
+
+      <RoleKpis onStage={selectStage} />
+
+      <div className="ops-grid">
+        <section className="pipeline-card ops-flow">
+          <div className="panel-head">
+            <div><div className="panel-title" id="pipelineTitle">{header.title}</div><div className="panel-sub" id="pipelineSubtitle">{header.sub}</div></div>
+            <div className="flow-legend" aria-hidden="true">
+              <span><i className="lg-yours" />Your step</span>
+              <span><i className="lg-mine">2</i>Waiting on you</span>
+              <span><i className="lg-locked" />Other teams</span>
+            </div>
+          </div>
+          <div className="scene-wrap" id="sceneView">
+            <PipelineScene data={data} selected={detailOpen ? selected : null} onSelect={selectStage} tooltip={tooltip} locked={locked} yours={yours} mine={mine} />
+          </div>
+        </section>
+        <YourActions stage={detailOpen ? selected : null} stageLabel={meta.label} onClearStage={() => setDetailOpen(false)} />
+      </div>
+
+      {/* Stage records open below the flow (not in place of it), so both can be compared. */}
       {detailOpen && (
         <section className="pipeline-card stage-details" ref={detailRef} aria-live="polite">
           <div className="detail-view" id="detailView" style={{ display: 'block' }}>
@@ -527,62 +522,82 @@ function PipelineMain() {
               </div>
             </div>
             {locked.has(selected) ? <LockedStage stageKey={selected} count={sel.count} /> : <>
-            {storage ? (
+            {storage && (
               <div className="record-grid">
                 <div className="record-box"><small>Items stored</small><b id="detailCount">{storage.rows.length}</b></div>
                 <div className="record-box"><small>From deliveries</small><b>{sel.count}</b></div>
                 <div className="record-box"><small>No bin assigned</small><b className={storage.noBin ? 'neg' : ''}>{storage.noBin}</b></div>
               </div>
-            ) : (
-              <div className="record-grid">
-                <div className="record-box"><small>Records in this stage</small><b id="detailCount">{sel.count}</b></div>
-                <div className="record-box"><small>Scope</small><b>{scope === 'all' ? 'All suppliers' : scope}</b></div>
-                <div className="record-box"><small>Updated</small><b>Live data</b></div>
-              </div>
             )}
-            <div style={{ fontSize: 11, fontWeight: 750, marginBottom: 8 }}>Records</div>
             {/* keyed so search/filter/sort reset when switching stage or supplier */}
             <StageRecords key={`${selected}|${scope}`} stageKey={selected} scope={scope} />
             </>}
           </div>
         </section>
       )}
-      {/* Supplier activity + attention only show on the summary view; stage details replace them. */}
-      {!detailOpen && <div className="lower-grid" id="lowerGrid">
-        <section className="subpanel">
-          <div className="subpanel-head"><b id="supplierHeading">Supplier activity</b><span>Click a supplier to explore its pipeline →</span></div>
-          <div className="supplier-list" id="supplierList">
-            {SUPPLIERS.map(s => {
-              const sp = supplierPipeline(s.name);
-              const hasEx = supplierExceptions(s.name).some(e => e.status !== 'Resolved');
-              return (
-                <div key={s.name} className="supplier-row" onClick={() => setScope(s.name)}>
-                  <div><div className="supplier-name">{s.name}</div><div className="supplier-meta">{s.code} · {s.leadTimeDays != null ? s.leadTimeDays + 'd lead time' : 'Lead time n/a'}</div></div>
-                  <div className="supplier-stat">{sp.poCount} <small>Active POs</small></div>
-                  <div className="supplier-stat hide-mobile">{money(sp.totalValue)} <small>Total value</small></div>
-                  <span className={`status ${hasEx ? 'warn' : 'good'}`}>{hasEx ? 'Attention' : 'On track'}</span>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-        <section className="subpanel">
-          <div className="subpanel-head"><b>Attention required</b><span>{attention.length} open</span></div>
-          <div className="attention">
-            {attention.length === 0 && <EmptyState>Nothing here needs your attention.</EmptyState>}
-            {attention.slice(0, 5).map((it, i) => (
-              <div key={i} className="issue" onClick={() => actions.openAttentionItem(it)}><div className="issue-icon">!</div><div><b>{it.label}</b><p>{it.sub || ''}</p></div></div>
-            ))}
-          </div>
-        </section>
-      </div>}
     </>
+  );
+}
+
+const ROLE_EYEBROW = { 'Procurement Staff': 'Procurement', 'Warehouse Operator': 'Warehouse operations', 'Manager / Supervisor': 'Management' };
+
+/** Four situation cards per role — what's happening, not what to do (that's Your actions).
+    Each opens a stage of the flow or a page the role can reach. */
+function RoleKpis({ onStage }) {
+  const { actions } = useApp();
+  const { user } = useAuth();
+  const code = roleCode(user);
+  const ok = ws => canAccess(user, ws);
+  const disc = openDiscrepancies();
+  const exposure = disc.open.reduce((t, e) => t + (e.financialImpact || 0), 0);
+  const exNote = Object.keys(disc.bySeverity).map(k => `${disc.bySeverity[k]} ${k.toLowerCase()}`).join(', ') || 'None open';
+  const cards = {
+    PROC: () => [
+      { label: 'Open PO value', value: money(openPOValue()), big: true, note: `${openPOs().length} open orders`, go: () => onStage('purchase_order') },
+      { label: 'Overdue shipments', value: overdueShipments().length, warn: overdueShipments().length > 0, note: 'Past expected arrival', go: () => onStage('shipping') },
+      { label: 'Open exceptions', value: disc.open.length, warn: disc.open.length > 0, note: `${money(exposure)} exposure · ${exNote}`, go: ok('receiving') && actions.goToExceptions },
+      { label: 'Stock at risk', value: stockAtRisk().length, warn: stockAtRisk().length > 0, note: 'At or below reorder point', go: () => onStage('replenishment') },
+    ],
+    WH: () => {
+      const q = receivingQueue();
+      const inbound = SHIPMENTS.filter(s => ['In Transit', 'Expected', 'Delayed', 'Partially Delivered'].includes(s.status));
+      const putaway = putawayQueue();
+      const occ = whOverallStats();
+      return [
+        { label: 'On the way', value: inbound.length, note: `${overdueShipments().length} overdue`, go: () => onStage('shipping') },
+        { label: 'At the dock', value: q.filter(r => r.eta === 'Arrived').length, warn: q.some(r => r.eta === 'Arrived'), note: `${q.filter(r => r.receivable).length} ready to receive`, go: () => onStage('receiving') },
+        { label: 'Putaway backlog', value: putaway.length, warn: putaway.length > 0, note: `${putaway.filter(x => x.blocked).length} held for review`, go: () => actions.showWorkspace('receiving', { recvTab: 'putaway', grnDetailRef: null, exceptionDetailRef: null, recvSessionRef: null }) },
+        { label: 'Warehouse occupancy', value: `${occ.pct.toFixed(0)}%`, big: true, note: `${occ.totalItems} item lines`, go: ok('warehouse') && (() => actions.showWorkspace('warehouse', { whView: 'table' })) },
+      ];
+    },
+    MGR: () => {
+      const prs = PRS.filter(p => p.status === 'Pending Approval' && p.requester !== user.name);
+      const pos = POS.filter(p => p.status === 'Pending Approval' && p.createdBy !== user.name);
+      const pending = prs.reduce((t, p) => t + prTotal(p), 0) + pos.reduce((t, p) => t + poTotals(p).grand, 0);
+      const bu = budgetUtilization();
+      return [
+        { label: 'Awaiting your approval', value: money(pending), big: true, warn: pending > 0, note: `${prs.length} request${prs.length === 1 ? '' : 's'} · ${pos.length} PO${pos.length === 1 ? '' : 's'}`, go: () => onStage('budget_approval') },
+        { label: 'Budget used', value: `${bu.totalPct != null ? bu.totalPct.toFixed(0) : '—'}%`, big: true, note: 'Committed + spent · by cost centre ›', go: () => actions.openDrawer(<BudgetDrawer />) },
+        { label: 'Open exposure', value: money(exposure), big: true, warn: exposure > 0, note: `${disc.open.length} exceptions · ${exNote}`, go: ok('receiving') && actions.goToExceptions },
+        { label: 'Open PO value', value: money(openPOValue()), big: true, note: `${openPOs().length} open orders`, go: ok('po') && (() => actions.showWorkspace('po')) },
+      ];
+    },
+  }[code];
+  if (!cards) return null;
+  return (
+    <section className="metrics ops-kpis">
+      {cards().map(c => (
+        <Metric key={c.label} label={c.label} value={c.value} note={c.note} valueClass={c.warn ? 'orange' : undefined}
+          valueStyle={c.big ? { fontSize: 19 } : undefined} onClick={c.go || undefined} />
+      ))}
+    </section>
   );
 }
 
 export default function Pipeline() {
   const { nav } = useApp();
-  const pr = nav.pipelinePRDetailRef ? findPR(nav.pipelinePRDetailRef) : null;
+  // Reached as "Overview" (nav.workspace 'overview') it always shows the flow page, never a leftover request.
+  const pr = nav.workspace === 'pipeline' && nav.pipelinePRDetailRef ? findPR(nav.pipelinePRDetailRef) : null;
   if (pr) return <PRDetail pr={pr} />;
   return <PipelineMain />;
 }

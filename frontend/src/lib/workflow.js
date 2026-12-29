@@ -13,8 +13,9 @@ export const WAREHOUSE = 'Warehouse Operator';
 /* ---------- one status colour scheme for every record ---------- */
 const TONE = {
   good: ['Approved', 'Open', 'Resolved', 'Closed', 'Posted', 'Verified', 'Delivered', 'Fully Received'],
-  warn: ['Pending Approval', 'Pending Review', 'Returned for Revision', 'Under Investigation', 'Pending Authorization',
-    'Partially Received', 'Open / Partially Received', 'Posted with discrepancies', 'In Transit', 'Expected'],
+  warn: ['Pending Approval', 'Pending Review', 'Returned for Revision', 'Pending Authorization',
+    'Partially Received', 'Open / Partially Received', 'Posted with discrepancies', 'Expected'],
+  info: ['Under Investigation', 'In Transit'], // in progress — not waiting on a decision
   bad: ['Rejected', 'Delayed'],
 };
 /** Status → pill tone. `kind: 'exception'` makes an unassigned "Open" exception red, not green. */
@@ -108,7 +109,7 @@ export function actionsFor(user) {
 
   // Anyone can raise a request, so anyone may have one of their own to submit or revise.
   PRS.filter(p => p.requester === user.name && (p.status === 'Draft' || p.status === 'Returned for Revision')).forEach(p => add({
-    key: 'pr-own-' + p.ref, ref: p.ref, verb: p.status === 'Draft' ? 'Submit' : 'Revise',
+    stage: 'budget_request', key: 'pr-own-' + p.ref, ref: p.ref, verb: p.status === 'Draft' ? 'Submit' : 'Revise',
     title: p.status === 'Draft' ? 'Your draft request — submit it for approval' : 'Returned to you — revise and resubmit',
     sub: p.status === 'Draft' ? `${money(prTotal(p))} · ${p.justification}` : `“${p.approvals[p.approvals.length - 1]?.comments || 'See the approver’s comment'}”`,
     tone: p.status === 'Draft' ? 'info' : 'bad', age: age(prSince(p)), open: openPR(p.ref),
@@ -116,19 +117,19 @@ export function actionsFor(user) {
 
   if (user.role === MANAGER) {
     PRS.filter(p => p.status === 'Pending Approval' && p.requester !== user.name).forEach(p => add({
-      key: 'pr-' + p.ref, ref: p.ref, verb: 'Approve', title: `Budget request from ${p.requester} · ${p.dept}`,
+      stage: 'budget_approval', key: 'pr-' + p.ref, ref: p.ref, verb: 'Approve', title: `Budget request from ${p.requester} · ${p.dept}`,
       sub: `${money(prTotal(p))} · ${p.justification}`, tone: 'warn', age: age(p.submittedAt), open: openPR(p.ref),
     }));
     POS.filter(p => p.status === 'Pending Approval' && p.createdBy !== user.name).forEach(p => add({
-      key: 'po-' + p.ref, ref: p.ref, verb: 'Approve PO', title: `Purchase order over RM15,000 · ${p.supplier}`,
+      stage: 'purchase_order', key: 'po-' + p.ref, ref: p.ref, verb: 'Approve PO', title: `Purchase order over RM15,000 · ${p.supplier}`,
       sub: `${money(poTotals(p).grand)} · raised by ${p.createdBy || 'Procurement'}`, tone: 'warn', age: age(lastActivity(p)), open: openPO(p.ref),
     }));
     EXCEPTIONS.filter(e => e.status === 'Pending Authorization').forEach(e => add({
-      key: 'ex-auth-' + e.ref, ref: e.ref, verb: 'Authorize', title: `${e.severity} exception — resolution needs your sign-off`,
+      stage: 'receiving', key: 'ex-auth-' + e.ref, ref: e.ref, verb: 'Authorize', title: `${e.severity} exception — resolution needs your sign-off`,
       sub: `${e.proposal?.decision} · proposed by ${e.proposal?.by}`, tone: 'bad', age: age(e.proposal?.time), open: openEx(e.ref),
     }));
     EXCEPTIONS.filter(e => e.status !== 'Resolved' && !e.assignedTo).forEach(e => add({
-      key: 'ex-assign-' + e.ref, ref: e.ref, verb: 'Assign', title: `${e.category} — no owner yet`,
+      stage: 'receiving', key: 'ex-assign-' + e.ref, ref: e.ref, verb: 'Assign', title: `${e.category} — no owner yet`,
       sub: `${e.supplier}${e.financialImpact > 0 ? ' · ' + money(e.financialImpact) : ''}`, tone: e.severity === 'Critical' || e.severity === 'High' ? 'bad' : 'warn',
       age: age(e.openedAt), open: openEx(e.ref),
     }));
@@ -136,19 +137,19 @@ export function actionsFor(user) {
 
   if (user.role === PROCUREMENT) {
     PRS.filter(p => p.status === 'Approved' && !p.convertedToPO).forEach(p => add({
-      key: 'pr-po-' + p.ref, ref: p.ref, verb: 'Raise PO', title: `Approved — raise the purchase order`,
+      stage: 'purchase_order', key: 'pr-po-' + p.ref, ref: p.ref, verb: 'Raise PO', title: `Approved — raise the purchase order`,
       sub: `${money(prTotal(p))} · ${p.requester}, ${p.dept}`, tone: 'warn', age: age(prSince(p)), open: openPR(p.ref),
     }));
     POS.filter(p => p.status === 'Pending Review').forEach(p => add({
-      key: 'po-rev-' + p.ref, ref: p.ref, verb: 'Confirm', title: `Imported PO — confirm the extracted details`,
+      stage: 'purchase_order', key: 'po-rev-' + p.ref, ref: p.ref, verb: 'Confirm', title: `Imported PO — confirm the extracted details`,
       sub: `${p.supplier} · ${money(poTotals(p).grand)}`, tone: 'warn', age: age(lastActivity(p)), open: openPO(p.ref),
     }));
     POS.filter(p => p.status === 'Rejected').forEach(p => add({
-      key: 'po-rej-' + p.ref, ref: p.ref, verb: 'Revise', title: `Rejected by ${p.approval?.approver || 'the Manager'} — cancel and raise again`,
+      stage: 'purchase_order', key: 'po-rej-' + p.ref, ref: p.ref, verb: 'Revise', title: `Rejected by ${p.approval?.approver || 'the Manager'} — cancel and raise again`,
       sub: `“${p.approval?.comments || ''}”`, tone: 'bad', age: age(p.approval?.decisionAt), open: openPO(p.ref),
     }));
     EXCEPTIONS.filter(e => e.assignedTo === user.name && e.status === 'Under Investigation').forEach(e => add({
-      key: 'ex-' + e.ref, ref: e.ref, verb: 'Resolve', title: `${e.category} — assigned to you`,
+      stage: 'receiving', key: 'ex-' + e.ref, ref: e.ref, verb: 'Resolve', title: `${e.category} — assigned to you`,
       sub: `${e.supplier} · ${e.severity}${e.financialImpact > 0 ? ' · ' + money(e.financialImpact) : ''}`,
       tone: e.severity === 'Critical' ? 'bad' : 'warn', age: age(e.openedAt), open: openEx(e.ref),
     }));
@@ -156,18 +157,18 @@ export function actionsFor(user) {
 
   if (user.role === WAREHOUSE) {
     DELIVERY_ORDERS.filter(d => d.extraction === 'Completed' && d.verification !== 'Verified' && findShipment(d.shipment)?.status === 'Delivered').forEach(d => add({
-      key: 'do-' + d.ref, ref: d.ref, verb: 'Check DO', title: `Delivery at the dock — check its delivery order`,
+      stage: 'shipping', key: 'do-' + d.ref, ref: d.ref, verb: 'Check DO', title: `Delivery at the dock — check its delivery order`,
       sub: `${d.supplier} · ${d.summary.ambiguous + d.summary.conflict} line${d.summary.ambiguous + d.summary.conflict === 1 ? '' : 's'} to confirm`,
       tone: d.tone === 'bad' ? 'bad' : 'warn', age: age(d.activity?.[0]?.t), open: a => a.navigateToDOVerify(d.ref),
     }));
     receivingQueue().filter(r => r.receivable).forEach(r => add({
-      key: 'rcv-' + r.doRef, ref: r.doRef, verb: 'Receive', title: `Arrived — scan & count the goods`,
+      stage: 'receiving', key: 'rcv-' + r.doRef, ref: r.doRef, verb: 'Receive', title: `Arrived — scan & count the goods`,
       sub: `${r.po} · ${r.supplier}`, tone: 'warn', age: null, open: a => a.navigateToReceivingSession(r.doRef),
     }));
     const byGrn = {};
     putawayQueue().filter(p => !p.blocked && p.sku).forEach(p => { (byGrn[p.grn] = byGrn[p.grn] || []).push(p); });
     Object.entries(byGrn).forEach(([grn, lines]) => add({
-      key: 'put-' + grn, ref: grn, verb: 'Put away', title: `${lines.length} line${lines.length === 1 ? '' : 's'} waiting for a bin`,
+      stage: 'storage', key: 'put-' + grn, ref: grn, verb: 'Put away', title: `${lines.length} line${lines.length === 1 ? '' : 's'} waiting for a bin`,
       sub: lines.map(l => l.product).slice(0, 3).join(', ') + (lines.length > 3 ? '…' : ''), tone: 'info', age: null,
       open: a => a.showWorkspace('receiving', { recvTab: 'putaway', grnDetailRef: null, exceptionDetailRef: null, recvSessionRef: null }),
     }));
@@ -181,6 +182,13 @@ export function actionsFor(user) {
   }
 
   return out.sort((x, y) => (TONE_RANK[x.tone] ?? 3) - (TONE_RANK[y.tone] ?? 3) || (y.age || 0) - (x.age || 0));
+}
+
+/** { stageKey: n } — how many of the user's actions sit in each pipeline stage (for the flow badges). */
+export function actionCountsByStage(user) {
+  const out = {};
+  actionsFor(user).forEach(a => { if (a.stage) out[a.stage] = (out[a.stage] || 0) + 1; });
+  return out;
 }
 
 /** The user's own items that are moving, and who they're waiting on. */

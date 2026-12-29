@@ -5,7 +5,7 @@ import { useAuth } from '../state/AuthState.jsx';
 import { canAccess, canOpenAttention, initials } from '../lib/access.js';
 
 export const WS_LABELS = {
-  overview: 'Overview', pipeline: 'Procurement Pipeline', po: 'Purchase Orders', shipments: 'Shipments & Deliveries',
+  overview: 'Overview', pipeline: 'Overview', po: 'Purchase Orders', shipments: 'Shipments & Deliveries',
   receiving: 'Receiving & GRN', inventory: 'Inventory', warehouse: 'Warehouse', performance: 'Performance', settings: 'Settings',
 };
 

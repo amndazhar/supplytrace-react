@@ -1,4 +1,4 @@
-import { Boxes, ClipboardList, LayoutDashboard, LogOut, PackageCheck, Settings, TrendingUp, Truck, Warehouse, Workflow } from 'lucide-react';
+import { Boxes, ClipboardList, LayoutDashboard, LogOut, PackageCheck, Settings, TrendingUp, Truck, Warehouse } from 'lucide-react';
 import { useApp } from '../state/AppState.jsx';
 import { useAuth } from '../state/AuthState.jsx';
 import { canAccess, initials } from '../lib/access.js';
@@ -6,7 +6,6 @@ import { actionsFor } from '../lib/workflow.js';
 
 const NAV_ITEMS = [
   { ws: 'overview', icon: LayoutDashboard, label: 'Overview' },
-  { ws: 'pipeline', icon: Workflow, label: 'Procurement Pipeline' },
   { ws: 'po', icon: ClipboardList, label: 'Purchase Orders' },
   { ws: 'shipments', icon: Truck, label: 'Shipments & Deliveries' },
   { ws: 'receiving', icon: PackageCheck, label: 'Receiving & GRN' },
@@ -30,14 +29,18 @@ export default function Sidebar() {
       <div>
         <div className="workspace-label">Workspace</div>
         <nav className="nav" id="sideNav">
-          {visible.map((it, i) => it.sep
-            ? <div key={`sep-${i}`} className="nav-sep" />
-            : (
-              <a key={it.ws} data-ws={it.ws} className={nav.workspace === it.ws ? 'active' : ''} onClick={() => actions.sidebarNavigate(it.ws)}>
+          {visible.map((it, i) => {
+            if (it.sep) return <div key={`sep-${i}`} className="nav-sep" />;
+            // "Overview" is the operational flow page for roles that work the pipeline, the admin overview otherwise.
+            const target = it.ws === 'overview' && canAccess(user, 'pipeline') ? 'pipeline' : it.ws;
+            const active = it.ws === 'overview' ? ['overview', 'pipeline'].includes(nav.workspace) : nav.workspace === it.ws;
+            return (
+              <a key={it.ws} data-ws={target} className={active ? 'active' : ''} onClick={() => actions.sidebarNavigate(target)}>
                 <span className="nav-icon"><it.icon size={16} strokeWidth={1.8} aria-hidden="true" /></span> {it.label}
                 {it.ws === 'overview' && todo > 0 && <span className="nav-badge" title={`${todo} action${todo === 1 ? '' : 's'} waiting on you`} aria-label={`${todo} actions waiting on you`}>{todo}</span>}
               </a>
-            ))}
+            );
+          })}
         </nav>
       </div>
       <div className="side-bottom">

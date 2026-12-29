@@ -2,7 +2,7 @@ import { PRODUCTS, cancelPO, confirmImportedPO, decidePO, findSupplier, lineTota
 import { useApp } from '../state/AppState.jsx';
 import { useAuth } from '../state/AuthState.jsx';
 import { DetailHead } from '../components/ui.jsx';
-import { ActionPanel, Card, DecisionForm, Fact, Facts, Journey, KeyRows, NextStep } from '../components/DetailKit.jsx';
+import { ActionDrawer, Card, Fact, Facts, HeadActions, Journey, KeyRows, NextStep } from '../components/DetailKit.jsx';
 import { MANAGER, actorLabel, isMyTurn, nextActor } from '../lib/workflow.js';
 import { orderJourney } from '../lib/orderJourney.js';
 
@@ -95,58 +95,96 @@ function nextStep(po, j) {
   return null;
 }
 
-/** Approval-stage actions: Manager approves POs over RM15,000; Procurement confirms imports and handles rejections. */
-function POActions({ po }) {
+const poSummary = po => [
+  ['Supplier', po.supplier],
+  ['Grand total', <b>{money(poTotals(po).grand)}</b>],
+  ['Expected delivery', po.expectedDelivery],
+  po.sourcePR && ['Budget request', po.sourcePR],
+];
+
+function ApprovePODrawer({ po, user }) {
+  return (
+    <ActionDrawer eyebrow="Approve purchase order" title={po.ref} sub={`Over RM15,000 (rule AR-04). Approving issues it to ${po.supplier}.`}
+      confirm="Approve & issue" field={{ label: 'Comment for Procurement', placeholder: 'e.g. Pricing checked against the framework agreement' }}
+      onConfirm={comment => decidePO(po, user, { decision: 'Approved', comment })}>
+      <KeyRows rows={[...poSummary(po), ['Raised by', po.createdBy || 'Procurement']]} />
+    </ActionDrawer>
+  );
+}
+
+function RejectPODrawer({ po, user }) {
+  return (
+    <ActionDrawer eyebrow="Reject purchase order" title={po.ref} sub="It goes back to Procurement with your reason; nothing is sent to the supplier."
+      confirm="Reject PO" danger field={{ label: 'Reason for Procurement', required: true }}
+      onConfirm={comment => decidePO(po, user, { decision: 'Rejected', comment })}>
+      <KeyRows rows={poSummary(po)} />
+    </ActionDrawer>
+  );
+}
+
+function CancelPODrawer({ po, user }) {
   const { actions } = useApp();
-  const { user } = useAuth();
-  if (!/Pending|Rejected|Cancelled/.test(po.status)) return null;
+  return (
+    <ActionDrawer eyebrow="Cancel purchase order" title={po.ref}
+      sub={po.sourcePR ? `Frees ${po.sourcePR} so you can raise a corrected PO from the same approved budget.` : 'The PO is closed without being sent.'}
+      confirm="Cancel PO" danger field={{ label: 'What will change on the new PO', placeholder: 'e.g. Switch to Vantage for better pricing' }}
+      onConfirm={note => { const r = cancelPO(po, user, note); if (r.ok && po.sourcePR) setTimeout(() => actions.navigateToPR(po.sourcePR), 0); return r; }}>
+      {po.approval?.comments && <blockquote className="prd-quote act-drawer-quote">“{po.approval.comments}” <cite>— {po.approval.approver}</cite></blockquote>}
+      <KeyRows rows={poSummary(po)} />
+    </ActionDrawer>
+  );
+}
+
+function ConfirmImportDrawer({ po, user }) {
+  return (
+    <ActionDrawer eyebrow="Confirm imported PO" title={po.ref} sub={`Check these against ${po.sourceDocument || 'the uploaded document'}. Once confirmed it is tracked like any open PO.`}
+      confirm="Confirm — details are correct" onConfirm={() => confirmImportedPO(po, user)}>
+      <KeyRows rows={[
+        ['Supplier', po.supplier],
+        ['Order date', po.orderDate],
+        ['Expected delivery', po.expectedDelivery],
+        ['Lines', po.items.map(it => `${it.qty} ${it.unit} · ${it.desc} @ ${money(it.unitCost)}`).join(', ')],
+        ['Grand total', <b>{money(poTotals(po).grand)}</b>],
+      ]} />
+    </ActionDrawer>
+  );
+}
+
+/** Approval-stage turn: Manager approves POs over RM15,000; Procurement confirms imports and handles rejections. */
+function poTurn(po, user, actions) {
+  if (!/Pending|Rejected|Cancelled/.test(po.status)) return { buttons: [] };
   const actor = nextActor('po', po);
   const mine = isMyTurn(user, 'po', po);
-  const done = r => { if (r.ok) { actions.showToast(r.next); actions.rerender(); } return r; };
+  const open = node => () => actions.openDrawer(node);
+  const waiting = <>Waiting on <b>{actorLabel(actor)}</b> to {actor?.verb}.</>;
   const a = po.approval;
 
-  if (po.status === 'Cancelled') return <ActionPanel done="Cancelled — this PO was never sent to the supplier" bad />;
+  if (po.status === 'Cancelled') return { next: { tone: '', label: 'Closed', body: 'Cancelled — this PO was never sent to the supplier.' } };
   if (po.status === 'Pending Approval') {
-    if (user.role === MANAGER && po.createdBy === user.name) return <ActionPanel waitingOn="another Manager / Supervisor" verb="approve it" note="You raised this PO, so you can't approve it yourself." />;
-    return (
-      <ActionPanel mine={mine} verb={mine ? 'approve or reject this purchase order' : actor.verb} waitingOn={actorLabel(actor)}
-        note={mine ? `${money(poTotals(po).grand)} is over the RM15,000 self-approval limit (rule AR-04). Approving issues it to ${po.supplier}.` : `Over RM15,000, so a Manager / Supervisor approves it before it is sent to ${po.supplier}.`}>
-        {mine && <DecisionForm
-          options={[{ key: 'Approved', label: 'Approve & issue', primary: true }, { key: 'Rejected', label: 'Reject', danger: true, ask: 'Reason for Procurement', confirm: 'Reject PO' }]}
-          onSubmit={(decision, comment) => done(decidePO(po, user, { decision, comment }))} />}
-      </ActionPanel>
-    );
+    if (user.role === MANAGER && po.createdBy === user.name) return { next: { tone: 'info', body: <>Waiting on <b>another Manager / Supervisor</b> — you raised this PO, so you can't approve it yourself.</> } };
+    if (mine) return {
+      buttons: [
+        { label: 'Reject', danger: true, onClick: open(<RejectPODrawer po={po} user={user} />) },
+        { label: 'Approve & issue', primary: true, onClick: open(<ApprovePODrawer po={po} user={user} />) },
+      ],
+      next: { tone: 'warn', label: 'Your action', body: `Approve or reject — ${money(poTotals(po).grand)} is over the RM15,000 self-approval limit.` },
+    };
+    return { next: { tone: 'info', body: <>{waiting} It can't be sent to {po.supplier} until then.</> } };
   }
   if (po.status === 'Rejected') {
-    return (
-      <ActionPanel mine={mine} verb={mine ? 'cancel it and raise a corrected PO' : actor.verb} waitingOn={actorLabel(actor)}
-        quote={a?.comments} quoteBy={a ? `${a.approver}, rejected ${a.decisionAt}` : null}
-        note={po.sourcePR ? `Cancelling frees ${po.sourcePR} so a corrected PO can be raised from the same approved budget.` : null}>
-        {mine && <DecisionForm options={[{ key: 'cancel', label: 'Cancel this PO', danger: true, ask: 'Note (what will change on the new PO)', confirm: 'Cancel PO' }]}
-          onSubmit={(_, note) => {
-            const r = done(cancelPO(po, user, note));
-            if (r.ok && po.sourcePR) actions.navigateToPR(po.sourcePR);
-            return r;
-          }} />}
-      </ActionPanel>
-    );
+    const q = { quote: a?.comments, quoteBy: a?.approver };
+    if (mine) return {
+      buttons: [{ label: 'Cancel PO', danger: true, onClick: open(<CancelPODrawer po={po} user={user} />) }],
+      next: { tone: 'bad', label: 'Your action', body: `Rejected by ${a?.approver || 'the Manager'} — cancel it and raise a corrected PO.`, ...q },
+    };
+    return { next: { tone: 'bad', body: waiting, ...q } };
   }
   // Pending Review — imported supplier PO
-  return (
-    <ActionPanel mine={mine} verb={mine ? 'confirm the imported details' : actor.verb} waitingOn={actorLabel(actor)}
-      note={mine ? `Check what was read from ${po.sourceDocument || 'the uploaded document'} against the line items below.` : 'Procurement checks the details read from the supplier document before the PO is tracked.'}>
-      {mine && (
-        <DecisionForm options={[{ key: 'ok', label: 'Confirm — details are correct', primary: true }]} onSubmit={() => done(confirmImportedPO(po, user))}>
-          <ul className="act-checklist">
-            <li>Supplier: <b>{po.supplier}</b></li>
-            <li>Order date {po.orderDate} · expected {po.expectedDelivery}</li>
-            <li>{po.items.length} line{po.items.length === 1 ? '' : 's'}: {po.items.map(it => `${it.qty} × ${it.desc}`).join(', ')}</li>
-            <li>Total <b>{money(poTotals(po).grand)}</b></li>
-          </ul>
-        </DecisionForm>
-      )}
-    </ActionPanel>
-  );
+  if (mine) return {
+    buttons: [{ label: 'Confirm import', primary: true, onClick: open(<ConfirmImportDrawer po={po} user={user} />) }],
+    next: { tone: 'warn', label: 'Your action', body: `Check the line items below against ${po.sourceDocument || 'the uploaded document'}, then confirm the import.` },
+  };
+  return { next: { tone: 'info', body: waiting } };
 }
 
 function SourceCard({ po }) {
@@ -295,9 +333,12 @@ function ReconciliationCard({ run }) {
 }
 
 export default function PODetail({ po }) {
+  const { actions } = useApp();
+  const { user } = useAuth();
   const t = poTotals(po);
   const j = orderJourney(po);
   const step = nextStep(po, j);
+  const turn = poTurn(po, user, actions);
   // Units differ per line (packs, metres, rolls), so count categories rather than summing quantities.
   const categories = new Set(po.items.map(it => CATEGORY[it.desc]).filter(Boolean)).size;
   const subtotal = po.items.reduce((s, it) => s + lineTotal(it), 0);
@@ -305,14 +346,14 @@ export default function PODetail({ po }) {
   return (
     <div className="prd">
       <DetailHead backLabel="Back" eyebrow="Purchase order" title={po.ref} sub={po.supplier}>
-        <div className="prd-head-actions"><span className={`status prd-status ${statusTone(po.status)}`}>{po.status}</span></div>
+        <HeadActions status={po.status} tone={statusTone(po.status)} buttons={turn.buttons} />
       </DetailHead>
-
-      <POActions po={po} />
 
       <section className="prd-card prd-journey-card">
         <Journey steps={poSteps(po, j)} label="Order progress" />
-        {step && <NextStep tone={step.tone}>{step.text}</NextStep>}
+        {turn.next
+          ? <NextStep tone={turn.next.tone} label={turn.next.label} quote={turn.next.quote} quoteBy={turn.next.quoteBy}>{turn.next.body}</NextStep>
+          : step && <NextStep tone={step.tone}>{step.text}</NextStep>}
       </section>
 
       <Facts>
