@@ -47,10 +47,24 @@ export function KeyRows({ rows }) {
   );
 }
 
+/** One linked record (shipment, DO, GRN…) as a clickable row with its status; `empty` when it doesn't exist yet. */
+export function LinkRow({ label, rec, refText, status, tone, meta, onOpen, empty }) {
+  if (!rec) return <div className="prd-link empty"><span className="prd-link-label">{label}</span><span className="muted">{empty}</span></div>;
+  return (
+    <button className="prd-link" onClick={onOpen}>
+      <span className="prd-link-label">{label}</span>
+      <span className="prd-link-main"><b>{refText}</b><small>{meta}</small></span>
+      <span className={`status ${tone}`}>{status}</span>
+      <span className="prd-link-go" aria-hidden="true">›</span>
+    </button>
+  );
+}
+
 /** Side drawer for a workflow action — same drawer as "New budget request".
     children: the context to check (and any inputs); field: optional/required reason box.
-    onConfirm(text) → { ok, error?, next } — an error stays in the drawer; success closes it, toasts `next` and refreshes. */
-export function ActionDrawer({ eyebrow, title, sub, children, field, confirm, danger, onConfirm }) {
+    onConfirm(text) → { ok, error?, next } — an error stays in the drawer; success closes it, toasts `next` and refreshes.
+    onDone(result): optional, runs after success (e.g. reopen the details drawer); onCancel replaces the default close. */
+export function ActionDrawer({ eyebrow, title, sub, children, field, confirm, danger, onConfirm, onDone, onCancel, cancelLabel = 'Cancel' }) {
   const { actions } = useApp();
   const [text, setText] = useState('');
   const [error, setError] = useState('');
@@ -60,6 +74,7 @@ export function ActionDrawer({ eyebrow, title, sub, children, field, confirm, da
     actions.closeDrawer();
     actions.showToast(r.next);
     actions.rerender();
+    if (onDone) onDone(r);
   };
   return (
     <>
@@ -76,7 +91,7 @@ export function ActionDrawer({ eyebrow, title, sub, children, field, confirm, da
         {error && <p className="act-error" role="alert">{error}</p>}
         <div className="act-buttons">
           <button type="button" className={`btn ${danger ? 'danger' : 'primary'}`} onClick={go}>{confirm}</button>
-          <button type="button" className="btn" onClick={actions.closeDrawer}>Cancel</button>
+          <button type="button" className="btn" onClick={onCancel || actions.closeDrawer}>{cancelLabel}</button>
         </div>
       </div>
     </>

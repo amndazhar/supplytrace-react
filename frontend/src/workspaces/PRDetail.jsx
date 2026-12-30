@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import {
-  APPROVAL_RULES, BUDGETS, PO_SELF_APPROVE_LIMIT, PRODUCTS, SUPPLIERS, USERS, budgetAvailable, decidePR, findPO, lineTotal, money,
-  poStage, poTotals, prBudgetCheck, prTotal, raisePOFromPR, submitPR,
+  BUDGETS, PRODUCTS, SUPPLIERS, USERS, budgetAvailable, decidePR, findPO, lineTotal, money,
+  poApprovalText, poNeedsManager, poStage, poTotals, prApprovalsNeeded, prApprovalsSoFar, prBudgetCheck, prRules, prTotal, raisePOFromPR, submitPR,
 } from '@shared/data.js';
+import { CONFIG } from '@shared/settings.js';
 import { useApp } from '../state/AppState.jsx';
 import { useAuth } from '../state/AuthState.jsx';
 import { DetailHead } from '../components/ui.jsx';
@@ -58,11 +59,9 @@ function journeySteps(pr, po) {
 
 
 function DecisionCard({ pr }) {
-  const total = prTotal(pr);
-  const rules = APPROVAL_RULES.filter(r => r.active && r.workflow === 'Requisition' &&
-    (r.scope === 'All departments' || (r.scope === 'Procurement department' && pr.dept === 'Procurement' && total > 25000)));
+  const rules = prRules(pr);
   const d = pr.approvals[pr.approvals.length - 1];
-  if (!d) {
+  if (!d || (pr.status === 'Pending Approval' && !prApprovalsSoFar(pr).length)) {
     return (
       <Card title="Approval" aside={pr.status === 'Draft' ? 'Not submitted' : 'Pending'}>
         <div className="prd-decision pending">
@@ -159,16 +158,20 @@ function BudgetCheck({ pr }) {
   return (
     <p className={`act-check ${!check.configured ? 'warn' : over ? 'bad' : 'good'}`}>
       {!check.configured ? `No budget is configured for ${pr.dept} — check before approving.`
-        : over ? `Over budget by ${money(check.over)} — ${pr.dept} has ${money(check.available)} available. Approving needs an override reason.`
+        : over ? `Over budget by ${money(check.over)} — ${pr.dept} has ${money(check.available)} available. ${CONFIG.budgets.overBudget === 'block' ? 'The budget policy blocks over-budget approvals — return it instead.' : 'Approving needs an override reason.'}`
         : `Fits the budget — ${money(check.available)} available in ${pr.dept}.`}
     </p>
   );
 }
 
 function ApproveDrawer({ pr, user }) {
-  const over = prBudgetCheck(pr).over > 0;
+  const over = prBudgetCheck(pr).over > 0 && CONFIG.budgets.overBudget !== 'block';
+  const need = prApprovalsNeeded(pr), got = prApprovalsSoFar(pr).length;
+  const sub = need > 1
+    ? `Approval ${got + 1} of ${need} — over ${money(CONFIG.approvals.secondApprovalOver)}, two Managers approve (rule AR-02).${got + 1 < need ? ' A second Manager approves next.' : ' Yours completes it.'}`
+    : 'Approving reserves the budget; Procurement then raises the purchase order.';
   return (
-    <ActionDrawer eyebrow="Approve budget request" title={pr.ref} sub="Approving reserves the budget; Procurement then raises the purchase order."
+    <ActionDrawer eyebrow="Approve budget request" title={pr.ref} sub={sub}
       confirm={over ? 'Approve with override' : 'Approve request'}
       field={over ? { label: 'Override reason', required: true, placeholder: 'Why this can go ahead over budget' } : { label: 'Comment for the requester', placeholder: 'e.g. Approved against Q4 allocation' }}
       onConfirm={text => decidePR(pr, user, over ? { decision: 'Approved', overrideReason: text, comment: text } : { decision: 'Approved', comment: text })}>
@@ -222,7 +225,7 @@ function RaisePODrawer({ pr, user }) {
   const [supplier, setSupplier] = useState(pr.supplier && active.some(x => x.name === pr.supplier) ? pr.supplier : '');
   const [date, setDate] = useState(toIsoDate(pr.requiredBy));
   const total = prTotal(pr);
-  const needsManager = total > PO_SELF_APPROVE_LIMIT;
+  const needsManager = poNeedsManager(total);
   return (
     <ActionDrawer eyebrow="Raise purchase order" title={`From ${pr.ref}`} sub="Items and quantities come from the approved request."
       confirm={needsManager ? 'Raise & send for approval' : 'Raise & issue PO'}
@@ -237,8 +240,8 @@ function RaisePODrawer({ pr, user }) {
       <div className="field-row"><label>Expected delivery *</label><input type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
       <p className={`act-check ${needsManager ? 'warn' : 'good'}`}>
         {needsManager
-          ? 'Over RM15,000 — a Manager / Supervisor approves the PO before it is sent (rule AR-04).'
-          : 'Within RM15,000 — you approve it yourself and it is issued straight away (rule AR-03).'}
+          ? `POs ${poApprovalText()} need a Manager / Supervisor's approval before they're sent (rule AR-04).`
+          : `Within ${money(CONFIG.approvals.poSelfApproveLimit)} — you approve it yourself and it is issued straight away (rule AR-03).`}
       </p>
     </ActionDrawer>
   );
@@ -253,6 +256,10 @@ function prTurn(pr, po, user, actions) {
   const waiting = (verb, extra = '') => <>Waiting on <b>{actorLabel(actor)}</b> to {verb}.{extra && ' ' + extra}</>;
 
   if (pr.status === 'Pending Approval') {
+    const firstBy = prApprovalsSoFar(pr)[0]?.approver;
+    if (user.role === MANAGER && firstBy === user.name) {
+      return { next: { tone: 'info', body: <>You gave the first approval. Waiting on <b>a second Manager / Supervisor</b> — requests over {money(CONFIG.approvals.secondApprovalOver)} need two (rule AR-02).</> } };
+    }
     if (user.role === MANAGER && user.name === pr.requester) {
       return { next: { tone: 'info', body: <>Waiting on <b>another Manager / Supervisor</b> — you raised this request, so you can't approve it yourself.</> } };
     }
@@ -296,7 +303,7 @@ function prTurn(pr, po, user, actions) {
 function BudgetHint({ pr }) {
   const c = prBudgetCheck(pr);
   if (!c.configured) return <>No budget is configured for {pr.dept}.</>;
-  return c.over > 0 ? <>Over budget by <b>{money(c.over)}</b> — approving needs an override reason.</> : <>Fits the budget ({money(c.available)} available in {pr.dept}).</>;
+  return c.over > 0 ? <>Over budget by <b>{money(c.over)}</b> — {CONFIG.budgets.overBudget === 'block' ? 'the budget policy blocks over-budget approvals, so return it instead.' : 'approving needs an override reason.'}</> : <>Fits the budget ({money(c.available)} available in {pr.dept}).</>;
 }
 
 export default function PRDetail({ pr }) {

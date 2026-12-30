@@ -1,4 +1,5 @@
 /* ============================= PROCUREMENT MASTER DATA ============================= */
+import { CONFIG } from './settings.js';
 function money(n){ return 'RM' + n.toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function lineTotal(it){ return it.qty * it.unitCost; }
 function sumItems(items){ return items.reduce((s, it) => s + lineTotal(it), 0); }
@@ -884,7 +885,12 @@ function postGRN({ doRef, operator, lines }){
    updates the record and its activity log, and returns { ok, error?, next } where `next`
    says in one line what happens now and who acts next. */
 const MANAGER = 'Manager / Supervisor', PROCUREMENT = 'Procurement Staff', WAREHOUSE = 'Warehouse Operator';
-const PO_SELF_APPROVE_LIMIT = 15000; // AR-03 / AR-04
+// AR-03 / AR-04 come from Settings › Approval rules (shared/settings.js CONFIG).
+const poLimit = () => CONFIG.approvals.poSelfApproveLimit;
+/** Does a PO of this value need a Manager? (AR-03 off → every PO does.) */
+function poNeedsManager(total){ return !CONFIG.approvals.procurementSelfApprove || total > poLimit(); }
+/** "over RM15,000" / "for every purchase order" — for messages and labels. */
+function poApprovalText(){ return CONFIG.approvals.procurementSelfApprove ? `over ${money(poLimit()).replace(/\.00$/, '')}` : 'of any amount'; }
 const fail = error => ({ ok: false, error });
 const log = (rec, e) => { (rec.activity = rec.activity || []).push({ t: nowStamp(), e }); };
 
@@ -897,7 +903,14 @@ function reserveBudget(pr, sign){
 function prRules(pr){
   const total = prTotal(pr);
   return APPROVAL_RULES.filter(r => r.active && r.workflow === 'Requisition' &&
-    (r.scope === 'All departments' || (r.scope === 'Procurement department' && pr.dept === 'Procurement' && total > 25000)));
+    (r.scope === 'All departments' || (r.scope === 'Procurement department' && pr.dept === 'Procurement' && total > CONFIG.approvals.secondApprovalOver)));
+}
+/** How many different Managers must approve this request (AR-02 adds a second). */
+function prApprovalsNeeded(pr){ return prRules(pr).some(r => r.id === 'AR-02') ? 2 : 1; }
+/** Approvals given since the request was last submitted. */
+function prApprovalsSoFar(pr){
+  if (pr.status !== 'Pending Approval') return [];
+  return pr.approvals.filter(a => a.decision === 'Approved' && (a.round || 0) === (pr.round || 0));
 }
 /** Budget check shown to the approver. Pending requests are already inside `committed`, so add them back. */
 function prBudgetCheck(pr){
@@ -935,11 +948,18 @@ function decidePR(pr, user, { decision, comment = '', overrideReason = '' }){
   if (!['Approved', 'Returned', 'Rejected'].includes(decision)) return fail('Unknown decision.');
   if (decision !== 'Approved' && !comment.trim()) return fail(`Add a reason — the requester needs to know why it was ${decision.toLowerCase()}.`);
   const check = prBudgetCheck(pr);
+  if (decision === 'Approved' && check.over > 0 && CONFIG.budgets.overBudget === 'block') return fail(`Over budget by ${money(check.over)} — the budget policy blocks over-budget approvals. Return it, or ask an Administrator to raise the ${pr.dept} allocation.`);
   if (decision === 'Approved' && check.over > 0 && !overrideReason.trim()) return fail(`Over budget by ${money(check.over)} — give an override reason to approve.`);
+  const prior = prApprovalsSoFar(pr);
+  if (decision === 'Approved' && prior.some(a => a.approver === user.name)) return fail('You already approved this request — a second, different Manager must approve it (AR-02).');
   const at = nowStamp();
-  pr.approvals.push({ approver: user.name, role: `${MANAGER} — ${pr.dept}`, decision, decisionAt: at,
+  pr.approvals.push({ approver: user.name, role: `${MANAGER} — ${pr.dept}`, decision, decisionAt: at, round: pr.round || 0,
     comments: comment.trim() || (decision === 'Approved' ? 'Approved.' : ''), rule: prRules(pr).map(r => r.id).join(' + '),
     amountAtDecision: prTotal(pr), override: decision === 'Approved' && check.over > 0 ? overrideReason.trim() : undefined });
+  if (decision === 'Approved' && prior.length + 1 < prApprovalsNeeded(pr)) {
+    log(pr, `First approval by ${user.name} — over ${money(CONFIG.approvals.secondApprovalOver)}, a second Manager must approve (AR-02)`);
+    return { ok: true, next: `${pr.ref} has your approval — a second Manager approves it next (AR-02).` };
+  }
   if (decision === 'Approved') {
     pr.status = 'Approved';
     log(pr, `Approved by ${user.name} — budget reserved${check.over > 0 ? ` (over-budget override: ${overrideReason.trim()})` : ''}`);
@@ -969,6 +989,7 @@ function submitPR(pr, user, edits = {}){
   if (resubmit && !(edits.note || '').trim()) return fail('Say what you changed, so the approver can see it.');
   pr.status = 'Pending Approval';
   pr.submittedAt = nowStamp();
+  if (resubmit) pr.round = (pr.round || 0) + 1; // approvals from the previous round no longer count
   reserveBudget(pr, 1);
   log(pr, resubmit ? `Revised and resubmitted by ${user.name} — “${edits.note.trim()}”` : `Submitted for approval by ${user.name}`);
   return { ok: true, next: `${pr.ref} sent to a Manager / Supervisor for approval.` };
@@ -986,21 +1007,22 @@ function raisePOFromPR(pr, user, { supplier, expectedDelivery }){
   const at = nowStamp();
   const items = pr.items.map(it => ({ ...it }));
   const total = sumItems(items);
-  const needsManager = total > PO_SELF_APPROVE_LIMIT;
+  const needsManager = poNeedsManager(total);
+  const why = poApprovalText();
   const po = { ref, supplier, originType: 'internal', sourcePR: pr.ref, status: needsManager ? 'Pending Approval' : 'Open', currency: 'MYR',
     orderDate: at.split(',').slice(0, 2).join(','), expectedDelivery, items, shipping: 0, taxRate: 0, linked: {},
-    createdBy: user.name, approval: needsManager ? null : { approver: user.name, decision: 'Approved', decisionAt: at, rule: 'AR-03', comments: 'Self-approved — within RM15,000.' },
+    createdBy: user.name, approval: needsManager ? null : { approver: user.name, decision: 'Approved', decisionAt: at, rule: 'AR-03', comments: `Self-approved — within ${money(poLimit()).replace(/\.00$/, '')}.` },
     activity: [{ t: at, e: `${ref} raised from ${pr.ref} by ${user.name}` }] };
-  log(po, needsManager ? `Over RM15,000 — routed to ${MANAGER} for approval (AR-04)` : `Self-approved under AR-03 and issued to ${supplier}`);
+  log(po, needsManager ? `PO ${why} — routed to ${MANAGER} for approval (AR-04)` : `Self-approved under AR-03 and issued to ${supplier}`);
   POS.push(po);
   pr.convertedToPO = ref;
   log(pr, `Converted to ${ref}`);
-  return { ok: true, po, next: needsManager ? `${ref} created — over RM15,000, so a Manager must approve it before it goes to ${supplier}.` : `${ref} issued to ${supplier}. Warehouse receives the goods when they arrive.` };
+  return { ok: true, po, next: needsManager ? `${ref} created — POs ${why} need a Manager's approval before they go to ${supplier}.` : `${ref} issued to ${supplier}. Warehouse receives the goods when they arrive.` };
 }
 
 /** Manager approval of a purchase order over the self-approval limit. */
 function decidePO(po, user, { decision, comment = '' }){
-  if (!user || user.role !== MANAGER) return fail('Only a Manager / Supervisor approves purchase orders over RM15,000.');
+  if (!user || user.role !== MANAGER) return fail(`Only a Manager / Supervisor approves purchase orders ${poApprovalText()}.`);
   if (po.status !== 'Pending Approval') return fail(`${po.ref} is ${po.status}.`);
   if (po.createdBy === user.name) return fail('You raised this PO — another Manager must approve it.');
   if (decision !== 'Approved' && !comment.trim()) return fail('Add a reason for Procurement.');
@@ -1037,7 +1059,8 @@ function confirmImportedPO(po, user){
 }
 
 /* --- Exceptions: Open → Under Investigation → (Pending Authorization) → Resolved --- */
-const EXCEPTION_NEEDS_SIGNOFF = e => e.severity === 'High' || e.severity === 'Critical';
+// Severities that need Manager sign-off come from Settings › Exception policy.
+const EXCEPTION_NEEDS_SIGNOFF = e => CONFIG.exceptions.signoff.includes(e.severity);
 function exNote(e, author, text){ e.notes.push({ author, time: nowStamp(), text }); }
 
 function assignException(e, user, assignee){
@@ -1651,7 +1674,7 @@ function pipelineOverview(){
   ];
 
   const attention = [];
-  EXCEPTIONS.filter(e => e.status !== 'Resolved').forEach(e => attention.push({ type: 'Exception', label: `${e.ref} — ${e.category}`, sub: e.supplier, href: `exception-detail.html?ref=${e.ref}`, tone: e.severity === 'Critical' ? 'bad' : 'warn' }));
+  EXCEPTIONS.filter(e => e.status !== 'Resolved').forEach(e => attention.push({ type: 'Exception', label: `${e.ref} — ${e.category}`, sub: e.supplier, severity: e.severity, href: `exception-detail.html?ref=${e.ref}`, tone: e.severity === 'Critical' ? 'bad' : 'warn' }));
   DELIVERY_ORDERS.filter(d => d.verification !== 'Verified').forEach(d => attention.push({ type: 'DO Verification', label: `${d.ref} — ${d.supplier}`, sub: d.verification, href: `do-verification.html?ref=${d.ref}`, tone: d.tone }));
   GRNS.filter(g => g.totals.unresolved > 0).forEach(g => attention.push({ type: 'GRN Exception', label: `${g.ref} — ${g.supplier}`, sub: `${g.totals.unresolved} unresolved`, href: `grn-detail.html?ref=${g.ref}`, tone: 'bad' }));
   REPLENISHMENT.forEach(r => attention.push({ type: 'Replenishment', label: `${findProduct(r.sku).name} — reorder recommended`, sub: r.projectedStockout, href: `product-detail.html?sku=${r.sku}`, tone: 'bad' }));
@@ -1679,12 +1702,134 @@ function supplierPipeline(name){
 
 
 /* ===== ES module exports (added for the React port; data above is unchanged from prototypes/shared/data.js) ===== */
+/* ============================= SETTINGS-DRIVEN MASTER DATA =============================
+   Users and the product catalogue are edited in Settings. Same { ok, error } style as the workflow
+   actions; the caller (frontend/src/lib/settingsStore.js) checks who may edit and persists the change. */
+
+/** Push the live CONFIG into the records that mirror it (budget allocations, the approval-rule list). */
+function syncFromConfig(){
+  Object.entries(CONFIG.budgets.allocations).forEach(([d, n]) => {
+    if (!BUDGETS[d]) BUDGETS[d] = { allocated: 0, committed: 0, actualSpend: 0 };
+    BUDGETS[d].allocated = n;
+  });
+  const a = CONFIG.approvals, lim = money(a.poSelfApproveLimit).replace(/\.00$/, '');
+  const rule = id => APPROVAL_RULES.find(r => r.id === id);
+  Object.assign(rule('AR-02'), { amountRange: `Over ${money(a.secondApprovalOver).replace(/\.00$/, '')}`, active: a.secondApprovalActive, approverRole: 'Second Manager / Supervisor' });
+  Object.assign(rule('AR-03'), { amountRange: `Up to ${lim}`, active: a.procurementSelfApprove });
+  Object.assign(rule('AR-04'), { amountRange: a.procurementSelfApprove ? `Over ${lim}` : 'Any amount' });
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ROLE_NAMES = () => ROLES.map(r => r.name);
+const activeWithRole = role => USERS.filter(u => u.role === role && u.status === 'Active');
+
+function inviteUser({ name, email, role, dept }){
+  name = (name || '').trim(); email = (email || '').trim().toLowerCase(); dept = (dept || '').trim();
+  if (name.length < 2) return fail('Enter the person’s full name.');
+  if (USERS.some(u => u.name.toLowerCase() === name.toLowerCase())) return fail(`${name} already has an account.`);
+  if (!EMAIL_RE.test(email)) return fail('Enter a valid email address.');
+  if (USERS.some(u => u.email.toLowerCase() === email)) return fail(`${email} already has an account.`);
+  if (!ROLE_NAMES().includes(role)) return fail('Choose a role.');
+  if (!dept) return fail('Choose a department.');
+  const u = { name, email, role, dept, status: 'Invited', lastActive: '—', invitedAt: nowStamp() };
+  USERS.push(u);
+  return { ok: true, user: u, next: `Invitation sent to ${email}. ${name} can sign in once it’s accepted.` };
+}
+
+function updateUser(actor, email, { role, dept }){
+  const u = USERS.find(x => x.email === email);
+  if (!u) return fail('User not found.');
+  if (role && !ROLE_NAMES().includes(role)) return fail('Choose a role.');
+  if (role && role !== u.role) {
+    if (actor && actor.email === u.email) return fail('You can’t change your own role — ask another Administrator.');
+    if (u.status === 'Active' && activeWithRole(u.role).length === 1 && ['Administrator', MANAGER].includes(u.role))
+      return fail(`${u.name} is the only active ${u.role} — add another before changing this role.`);
+  }
+  if (dept != null && !dept.trim()) return fail('Choose a department.');
+  const before = { role: u.role, dept: u.dept };
+  if (role) u.role = role;
+  if (dept != null) u.dept = dept.trim();
+  return { ok: true, before, next: `${u.name} updated — ${u.role}, ${u.dept}.` };
+}
+
+/** status: 'Active' | 'Deactivated' (accepting an invite = 'Active'). */
+function setUserStatus(actor, email, status){
+  const u = USERS.find(x => x.email === email);
+  if (!u) return fail('User not found.');
+  if (!['Active', 'Deactivated'].includes(status)) return fail('Unknown status.');
+  if (status === 'Deactivated') {
+    if (actor && actor.email === u.email) return fail('You can’t deactivate your own account.');
+    if (u.status === 'Active' && activeWithRole(u.role).length === 1 && ['Administrator', MANAGER].includes(u.role))
+      return fail(`${u.name} is the only active ${u.role} — approvals would stop. Add another first.`);
+  }
+  const was = u.status;
+  u.status = status;
+  if (status === 'Active' && was === 'Invited') u.lastActive = '—';
+  const verb = status === 'Deactivated' ? 'deactivated — they can no longer sign in' : was === 'Invited' ? 'activated — they can sign in now' : 'reactivated';
+  return { ok: true, before: { status: was }, next: `${u.name} ${verb}.` };
+}
+
+function nextSku(){
+  const n = Math.max(...PRODUCTS.map(p => parseInt(p.sku.replace(/\D/g, ''), 10) || 0)) + 1;
+  return `IN-${String(n).padStart(5, '0')}`;
+}
+
+function checkReplenishment({ reorderPoint, safetyStock, leadTimeDays }){
+  if (!Number.isInteger(reorderPoint) || reorderPoint < 0) return 'Reorder point must be a whole number of 0 or more.';
+  if (!Number.isInteger(safetyStock) || safetyStock < 0) return 'Safety stock must be a whole number of 0 or more.';
+  if (safetyStock > reorderPoint) return 'Safety stock can’t be higher than the reorder point.';
+  if (!Number.isInteger(leadTimeDays) || leadTimeDays < 1 || leadTimeDays > 365) return 'Lead time must be 1–365 days.';
+  return null;
+}
+
+function updateProduct(sku, patch){
+  const p = findProduct(sku);
+  if (!p) return fail('Product not found.');
+  const next = { reorderPoint: p.reorderPoint, safetyStock: p.safetyStock, leadTimeDays: p.leadTimeDays, status: p.status, ...patch };
+  const err = checkReplenishment(next);
+  if (err) return fail(err);
+  if (!['Active', 'Inactive'].includes(next.status)) return fail('Unknown status.');
+  const before = { reorderPoint: p.reorderPoint, safetyStock: p.safetyStock, leadTimeDays: p.leadTimeDays, status: p.status };
+  Object.assign(p, next);
+  return { ok: true, before, next: `${p.name} updated.` };
+}
+
+function addProduct({ name, category, unit, supplier, supplierSku, reorderPoint, safetyStock, leadTimeDays, barcode }){
+  name = (name || '').trim();
+  if (name.length < 2) return fail('Enter the product name.');
+  if (PRODUCTS.some(p => p.name.toLowerCase() === name.toLowerCase())) return fail(`${name} is already in the catalogue.`);
+  if (!(category || '').trim()) return fail('Choose a category.');
+  if (!(unit || '').trim()) return fail('Enter the unit (e.g. box, unit, roll).');
+  const err = checkReplenishment({ reorderPoint, safetyStock, leadTimeDays });
+  if (err) return fail(err);
+  const sku = nextSku();
+  const p = { sku, name, category: category.trim(), unit: unit.trim(), status: 'Active', barcode: (barcode || '').trim() || null,
+    mappings: supplier && supplierSku ? [{ supplier, supplierSku: supplierSku.trim() }] : [],
+    reserved: 0, inbound: 0, reorderPoint, safetyStock, avgDailyDemand: 0, leadTimeDays,
+    locations: [], movements: [], issues: [], relatedPOs: [], relatedPRs: [], addedAt: nowStamp() };
+  PRODUCTS.push(p);
+  return { ok: true, product: p, next: `${name} added to the catalogue as ${sku}.` };
+}
+
+function mapSupplierSku(sku, supplier, supplierSku){
+  const p = findProduct(sku);
+  if (!p) return fail('Choose the catalogue product it matches.');
+  supplierSku = (supplierSku || '').trim();
+  if (!supplier || !supplierSku) return fail('Supplier and supplier SKU are required.');
+  const taken = PRODUCTS.find(x => (x.mappings || []).some(m => m.supplier === supplier && m.supplierSku === supplierSku));
+  if (taken) return fail(`${supplierSku} is already mapped to ${taken.name}.`);
+  (p.mappings = p.mappings || []).push({ supplier, supplierSku });
+  return { ok: true, next: `${supplierSku} (${supplier}) now maps to ${p.name} — future deliveries match automatically.` };
+}
+
 export {
   money, lineTotal, sumItems,
   BUDGETS, budgetAvailable, PRS, POS, findPR, findPO, poTotals, prTotal,
   SHIPMENTS, DELIVERY_ORDERS, GRNS, findShipment, findDO, findGRN,
   supplierShipments, supplierDOs, supplierGRNs, receivingQueue, putawayQueue, postGRN,
-  createPR, decidePR, submitPR, raisePOFromPR, decidePO, cancelPO, confirmImportedPO, prBudgetCheck, prRules, PO_SELF_APPROVE_LIMIT,
+  createPR, decidePR, submitPR, raisePOFromPR, decidePO, cancelPO, confirmImportedPO, prBudgetCheck, prRules, prApprovalsNeeded, prApprovalsSoFar,
+  poNeedsManager, poApprovalText, syncFromConfig,
+  inviteUser, updateUser, setUserStatus, updateProduct, addProduct, mapSupplierSku, nextSku,
   assignException, addExceptionNote, resolveException, authorizeException, EXCEPTION_NEEDS_SIGNOFF, putawayLine,
   PRODUCTS, findProduct, productOnHand, productQuarantined, productAvailable,
   ROLES, USERS, APPROVAL_RULES, SUPPLIERS, findSupplier, supplierPOs, supplierProducts, supplierExceptions,

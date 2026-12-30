@@ -2,9 +2,10 @@
    to-do item disappears the moment the action that clears it is taken. The rules for *doing*
    each action live in shared/data.js (decidePR, raisePOFromPR, resolveException, …). */
 import {
-  DELIVERY_ORDERS, EXCEPTIONS, POS, PRS, USERS, findShipment, money, poStage, poTotals, prTotal, putawayQueue, receivingQueue,
+  DELIVERY_ORDERS, EXCEPTIONS, POS, PRS, USERS, findShipment, money, poStage, poTotals, prTotal, putawayQueue, receivingQueue, poApprovalText, prApprovalsNeeded, prApprovalsSoFar,
 } from '@shared/data.js';
 import { daysBetween, parseAppDate } from './metrics.js';
+import { CONFIG } from '@shared/settings.js';
 
 export const MANAGER = 'Manager / Supervisor';
 export const PROCUREMENT = 'Procurement Staff';
@@ -30,14 +31,18 @@ export function statusTone(status = '', kind) {
 export function nextActor(kind, r) {
   if (kind === 'pr') {
     if (r.status === 'Draft') return { role: r.requester, person: r.requester, verb: 'submit it for approval' };
-    if (r.status === 'Pending Approval') return { role: MANAGER, verb: 'approve, return or reject' };
+    if (r.status === 'Pending Approval') {
+      const first = prApprovalsSoFar(r)[0];
+      if (first) return { role: MANAGER, second: first.approver, verb: `give the second approval (${first.approver} approved — rule AR-02)` };
+      return { role: MANAGER, verb: 'approve, return or reject' };
+    }
     if (r.status === 'Returned for Revision') return { role: r.requester, person: r.requester, verb: 'revise and resubmit' };
     if (r.status === 'Approved' && !r.convertedToPO) return { role: PROCUREMENT, verb: 'raise the purchase order' };
     return null;
   }
   if (kind === 'po') {
     if (r.status === 'Pending Review') return { role: PROCUREMENT, verb: 'confirm the imported details' };
-    if (r.status === 'Pending Approval') return { role: MANAGER, verb: 'approve (over RM15,000)' };
+    if (r.status === 'Pending Approval') return { role: MANAGER, verb: `approve (POs ${poApprovalText()})` };
     if (r.status === 'Rejected') return { role: PROCUREMENT, verb: 'cancel and raise again' };
     if (r.status === 'Closed' || r.status === 'Cancelled') return null;
     const key = poStage(r).key;
@@ -65,7 +70,7 @@ export function isMyTurn(user, kind, r) {
   if (!a || !user) return false;
   if (a.person) return a.person === user.name;
   if (a.role !== user.role) return false;
-  if (kind === 'pr' && r.status === 'Pending Approval' && r.requester === user.name) return false;
+  if (kind === 'pr' && r.status === 'Pending Approval' && (r.requester === user.name || prApprovalsSoFar(r).some(x => x.approver === user.name))) return false;
   if (kind === 'po' && r.status === 'Pending Approval' && r.createdBy === user.name) return false;
   return true;
 }
@@ -77,7 +82,7 @@ export function actorLabel(a) {
     const u = USERS.find(x => x.name === a.person);
     return u ? `${a.person} · ${u.role}` : a.person;
   }
-  return a.role;
+  return a.second ? `another ${a.role} (not ${a.second})` : a.role;
 }
 
 /* ---------- ages ---------- */
@@ -116,12 +121,12 @@ export function actionsFor(user) {
   }));
 
   if (user.role === MANAGER) {
-    PRS.filter(p => p.status === 'Pending Approval' && p.requester !== user.name).forEach(p => add({
-      stage: 'budget_approval', key: 'pr-' + p.ref, ref: p.ref, verb: 'Approve', title: `Budget request from ${p.requester} · ${p.dept}`,
+    PRS.filter(p => p.status === 'Pending Approval' && p.requester !== user.name && !prApprovalsSoFar(p).some(a => a.approver === user.name)).forEach(p => add({
+      stage: 'budget_approval', key: 'pr-' + p.ref, ref: p.ref, verb: prApprovalsSoFar(p).length ? '2nd approval' : 'Approve', title: `Budget request from ${p.requester} · ${p.dept}`,
       sub: `${money(prTotal(p))} · ${p.justification}`, tone: 'warn', age: age(p.submittedAt), open: openPR(p.ref),
     }));
     POS.filter(p => p.status === 'Pending Approval' && p.createdBy !== user.name).forEach(p => add({
-      stage: 'purchase_order', key: 'po-' + p.ref, ref: p.ref, verb: 'Approve PO', title: `Purchase order over RM15,000 · ${p.supplier}`,
+      stage: 'purchase_order', key: 'po-' + p.ref, ref: p.ref, verb: 'Approve PO', title: `Purchase order ${poApprovalText()} · ${p.supplier}`,
       sub: `${money(poTotals(p).grand)} · raised by ${p.createdBy || 'Procurement'}`, tone: 'warn', age: age(lastActivity(p)), open: openPO(p.ref),
     }));
     EXCEPTIONS.filter(e => e.status === 'Pending Authorization').forEach(e => add({
@@ -201,7 +206,7 @@ export function waitingOnOthers(user) {
     out.push({ key: 'w-' + p.ref, ref: p.ref, title: `${money(prTotal(p))} · ${p.status}`, waitingOn: actorLabel(a), verb: a.verb, age: age(prSince(p)), open: x => x.navigateToPR(p.ref) });
   });
   POS.filter(p => p.createdBy === user.name && p.status === 'Pending Approval').forEach(p => out.push({
-    key: 'w-' + p.ref, ref: p.ref, title: `${money(poTotals(p).grand)} · ${p.supplier}`, waitingOn: MANAGER, verb: 'approve (over RM15,000)', age: age(lastActivity(p)), open: x => x.navigateToPO(p.ref),
+    key: 'w-' + p.ref, ref: p.ref, title: `${money(poTotals(p).grand)} · ${p.supplier}`, waitingOn: MANAGER, verb: `approve (POs ${poApprovalText()})`, age: age(lastActivity(p)), open: x => x.navigateToPO(p.ref),
   }));
   EXCEPTIONS.filter(e => e.status === 'Pending Authorization' && e.proposal?.by === user.name).forEach(e => out.push({
     key: 'w-' + e.ref, ref: e.ref, title: `${e.category} · resolution proposed`, waitingOn: MANAGER, verb: 'authorize the resolution', age: age(e.proposal.time), open: x => x.navigateToException(e.ref),
@@ -211,8 +216,9 @@ export function waitingOnOthers(user) {
 
 /** What each role is responsible for, in plain words (Overview, under the title). */
 export const ROLE_DUTIES = {
-  [MANAGER]: 'You approve budget requests and POs over RM15,000, assign exceptions to an owner and sign off High/Critical resolutions.',
+  // Live from Settings: the PO limit and the sign-off severities.
+  get [MANAGER]() { return `You approve budget requests and POs ${poApprovalText()}, assign exceptions to an owner and sign off ${CONFIG.exceptions.signoff.join('/')} resolutions.`; },
   [PROCUREMENT]: 'You turn approved requests into purchase orders, confirm imported POs and investigate the exceptions assigned to you.',
   [WAREHOUSE]: 'You check delivery orders at the dock, scan & count goods to post the GRN, and put stock away into bins.',
-  Administrator: 'You manage users, roles, approval rules and budgets — you don’t take part in the order flow itself.',
+  Administrator: 'You manage users, roles, approval rules, budgets and the product catalogue — you don’t take part in the order flow itself.',
 };

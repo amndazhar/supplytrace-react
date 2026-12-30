@@ -9,33 +9,26 @@ import { useAuth } from '../state/AuthState.jsx';
 import { canAccess } from '../lib/access.js';
 import { Chevron, EmptyState, Metric, PageHead } from '../components/ui.jsx';
 import YourActions from '../components/YourActions.jsx';
-import { inventoryHealthBuckets, stockAtRisk } from '../lib/metrics.js';
+import { catalogueGaps } from '../lib/catalogue.js';
 import { ROLE_DUTIES } from '../lib/workflow.js';
 
-function InventoryHealth() {
+/** Catalogue gaps the Administrator can fix — items seen on DOs / GRNs with no product, unmapped supplier SKUs. */
+function CatalogueGaps() {
   const { actions } = useApp();
-  const b = inventoryHealthBuckets();
-  const risk = stockAtRisk().sort((a, c) => (a.cover ?? Infinity) - (c.cover ?? Infinity)).slice(0, 5);
-  return (
-    <div style={{ padding: '14px 16px 0' }}>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-        <span className="status good">Healthy {b.healthy}</span>
-        <span className="status warn">Below reorder {b.belowReorder}</span>
-        <span className="status bad">Out of stock {b.outOfStock}</span>
-        <span className="status bad">Quarantined {b.quarantined}</span>
-      </div>
-      {risk.length === 0
-        ? <EmptyState>No products are currently at or below their reorder point.</EmptyState>
-        : risk.map(r => (
-          <div key={r.product.sku} className="list-row" style={{ gridTemplateColumns: '1fr 90px 90px 22px' }} onClick={() => actions.navigateToProduct(r.product.sku)}>
-            <div><div className="row-title">{r.product.name}</div><div className="row-sub">{r.product.locations[0] ? r.product.locations[0].loc : 'No location on file'}</div></div>
-            <div className="row-sub" style={{ textAlign: 'right' }}>{r.available} {r.product.unit}</div>
-            <div className="row-sub" style={{ textAlign: 'right' }}>{r.cover != null ? r.cover.toFixed(1) + 'd cover' : 'cover n/a'}</div>
-            <Chevron />
-          </div>
-        ))}
+  const g = catalogueGaps();
+  const open = () => actions.showWorkspace('settings', { settingsTab: 'products' });
+  if (!g.total) return <EmptyState>Every received item is in the catalogue and mapped to its supplier.</EmptyState>;
+  return [
+    ...g.uncatalogued.map(x => ({ key: x.name, tag: 'Not in catalogue', tone: 'bad', title: x.name, sub: `${x.supplier} · ${x.refs.join(', ')}` })),
+    ...g.unmapped.map(x => ({ key: x.supplierSku, tag: 'Not mapped', tone: 'warn', title: `${x.supplierSku} · ${x.desc}`, sub: `${x.supplier} · ${x.ref}` })),
+    ...g.incomplete.map(x => ({ key: x.product.sku, tag: 'Incomplete', tone: 'warn', title: x.product.name, sub: `Missing ${x.missing.join(', ')}` })),
+  ].slice(0, 6).map(r => (
+    <div key={r.key} className="list-row" style={{ gridTemplateColumns: '1fr 120px 22px' }} onClick={open}>
+      <div><div className="row-title">{r.title}</div><div className="row-sub">{r.sub}</div></div>
+      <span className={`status ${r.tone}`} style={{ justifySelf: 'end' }}>{r.tag}</span>
+      <Chevron />
     </div>
-  );
+  ));
 }
 
 /* ---------- Administrator panels ---------- */
@@ -69,6 +62,7 @@ function adminView(a) {
     const activeRules = APPROVAL_RULES.filter(r => r.active).length;
     const overBudget = Object.keys(BUDGETS).filter(d => budgetAvailable(d).available < 0).length;
     const settings = (tab) => () => a.showWorkspace('settings', { settingsTab: tab });
+    const gaps = catalogueGaps();
     return {
       eyebrow: 'Administration', title: 'Administration overview',
       sub: 'Users, roles, approval rules and budgets that keep SupplyTrace configured correctly.',
@@ -78,11 +72,11 @@ function adminView(a) {
         { label: 'Roles', value: ROLES.length, note: 'Access levels configured', ws: 'settings', go: settings('users') },
         { label: 'Active approval rules', value: activeRules, note: `${APPROVAL_RULES.length - activeRules} inactive`, ws: 'settings', go: settings('rules') },
         { label: 'Cost centres', value: Object.keys(BUDGETS).length, valueClass: overBudget ? 'orange' : '', note: overBudget ? `${overBudget} over allocation` : 'All within allocation', ws: 'settings', go: settings('budgets') },
-        { label: 'Products catalogued', value: PRODUCTS.length, note: 'Across all suppliers', ws: 'inventory', go: () => a.showWorkspace('inventory') },
+        { label: 'Products catalogued', value: PRODUCTS.length, valueClass: gaps.total ? 'orange' : '', note: gaps.total ? `${gaps.total} catalogue gap${gaps.total === 1 ? '' : 's'} to fix` : 'All received items catalogued', ws: 'settings', go: settings('products') },
       ],
       rows: [
         [{ kind: 'card', title: 'Users by role', sub: 'Each role, what it may do, and who holds it', body: <UsersByRole /> }, 'actions'],
-        [{ title: 'Inventory health', aside: `${PRODUCTS.length} products tracked`, body: <InventoryHealth /> },
+        [{ title: 'Catalogue gaps', link: { label: 'Open catalogue →', ws: 'settings', go: settings('products') }, body: <CatalogueGaps /> },
          { title: 'Approval rules', aside: `${activeRules} active`, body: <ApprovalRulesList /> }],
       ],
     };

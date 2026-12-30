@@ -3,6 +3,7 @@
    union of the prototype pages it contains (noted beside each entry).
    This is a front-end demo: there are no passwords and nothing is enforced server-side. */
 import { USERS } from '@shared/data.js';
+import { CONFIG } from '@shared/settings.js';
 
 // The four initial roles from SupplyTrace_Technical_Requirements_v2 §5.3. "Requester" and
 // "approver" there are permissions held by these roles, not roles of their own.
@@ -13,27 +14,34 @@ export const ROLE_CODE = {
   'Manager / Supervisor': 'MGR',
 };
 
+/* Page access per role. Overview and the operational flow are fixed; everything else comes from
+   Settings › Role access (CONFIG.access), applied by syncAccess() — the objects are mutated in place so
+   every importer sees the change. */
 export const WORKSPACE_ACCESS = {
-  overview: ['PROC', 'WH', 'MGR', 'ADM'],               // dashboard
-  pipeline: ['PROC', 'WH', 'MGR'],                      // pipeline + requisitions + budget approvals
-  po: ['PROC', 'MGR'],                                  // purchase orders, suppliers
-  shipments: ['PROC', 'WH'],                            // shipments + delivery orders
-  receiving: ['PROC', 'WH', 'MGR'],                     // receiving, GRNs, putaway, reconciliation, exceptions
-  inventory: ['PROC', 'WH', 'ADM'],                     // stock, issues, replenishment, products
-  warehouse: ['PROC', 'WH'],                            // warehouse locations
-  performance: ['PROC', 'MGR'],                         // performance, supplier performance, reports
-  settings: ['ADM'],                                    // users, approval rules, budgets, warehouse setup, integrations
+  overview: ['PROC', 'WH', 'MGR', 'ADM'],               // dashboard (Admin overview for ADM)
+  pipeline: ['PROC', 'WH', 'MGR'],                      // operational overview: flow + Your actions
+  po: [], shipments: [], receiving: [], inventory: [], warehouse: [], performance: [],
+  settings: ['PROC', 'WH', 'MGR', 'ADM'],               // personal settings for all; organisation sections by role
 };
 
-/* Pipeline stages, by who may open their records (derived from the workspace each stage's records live in).
+/* Pipeline stages, by who may open their records — derived from the area each stage's records live in.
    A stage a role can't open is still drawn, so the flow stays readable, but it is dimmed and locked. */
 export const STAGE_ACCESS = {
-  budget_request: ['PROC', 'MGR'], budget_approval: ['PROC', 'MGR'],  // purchase requisitions
-  purchase_order: ['PROC', 'MGR'],                                     // purchase orders ('po')
-  shipping: ['PROC', 'WH'],                                            // shipments & DOs ('shipments')
-  receiving: ['PROC', 'WH', 'MGR'],                                    // GRNs ('receiving')
-  replenishment: ['PROC', 'WH'], storage: ['PROC', 'WH'],              // products & bins ('inventory')
+  budget_request: [], budget_approval: [], purchase_order: [], shipping: [], receiving: [], replenishment: [], storage: [],
 };
+const STAGE_AREA = {
+  budget_request: 'requests', budget_approval: 'requests', purchase_order: 'po', shipping: 'shipments',
+  receiving: 'receiving', replenishment: 'inventory', storage: 'inventory',
+};
+
+export function syncAccess() {
+  ['po', 'shipments', 'receiving', 'inventory', 'warehouse', 'performance'].forEach(ws => { WORKSPACE_ACCESS[ws] = [...(CONFIG.access[ws] || [])]; });
+  Object.keys(STAGE_ACCESS).forEach(k => { STAGE_ACCESS[k] = [...(CONFIG.access[STAGE_AREA[k]] || [])]; });
+}
+syncAccess();
+
+/** May this role open budget request records? */
+export const canOpenRequests = user => (CONFIG.access.requests || []).includes(roleCode(user));
 
 // The steps each role actually works on, highlighted as "Your step".
 export const YOUR_STEPS = {
@@ -59,10 +67,11 @@ export function stageOwners(stage) {
 }
 
 /** Users who can sign in to the demo (invited users have not activated yet). */
-export const DEMO_USERS = USERS.filter(u => u.status === 'Active');
+/** People who can sign in right now (Active accounts — changes in Settings › Users apply immediately). */
+export const demoUsers = () => USERS.filter(u => u.status === 'Active');
 
 export function findDemoUser(name) {
-  return DEMO_USERS.find(u => u.name === name) || null;
+  return demoUsers().find(u => u.name === name) || null;
 }
 
 export function roleCode(user) {

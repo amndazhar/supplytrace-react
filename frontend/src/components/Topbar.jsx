@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { EXCEPTIONS, pipelineOverview } from '@shared/data.js';
 import { useApp } from '../state/AppState.jsx';
 import { useAuth } from '../state/AuthState.jsx';
-import { canAccess, canOpenAttention, initials } from '../lib/access.js';
+import { canAccess, canOpenAttention } from '../lib/access.js';
+import ProfileMenu from './ProfileMenu.jsx';
+import { wantsNotification } from '../lib/settingsStore.js';
 
 export const WS_LABELS = {
   overview: 'Overview', pipeline: 'Overview', po: 'Purchase Orders', shipments: 'Shipments & Deliveries',
@@ -26,7 +28,8 @@ export default function Topbar() {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const panelRef = useRef(null);
-  const items = pipelineOverview().attention.filter(it => canOpenAttention(user, it));
+  // Only what this role can open, and only the kinds the user wants (profile menu › Notifications).
+  const items = pipelineOverview().attention.filter(it => canOpenAttention(user, it) && wantsNotification(user, it));
   const canSeeExceptions = canAccess(user, 'receiving');
   const count = items.length;
 
@@ -65,7 +68,7 @@ export default function Topbar() {
             </div>
           )}
         </div>
-        <div className="avatar" style={{ width: 30, height: 30, fontSize: 11 }} title={`${user.name} · ${user.role}`}>{initials(user.name)}</div>
+        <ProfileMenu bellCount={count} />
       </div>
     </header>
   );

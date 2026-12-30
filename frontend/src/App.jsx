@@ -22,7 +22,7 @@ const WORKSPACES = {
 };
 
 function DrawerHost() {
-  const { drawer, actions } = useApp();
+  const { drawer, drawerModal, actions } = useApp();
   useEffect(() => {
     if (!drawer) return;
     const onKey = (e) => { if (e.key === 'Escape') actions.closeDrawer(); };
@@ -32,8 +32,8 @@ function DrawerHost() {
   if (!drawer) return <div id="drawerHost" />;
   return (
     <div id="drawerHost">
-      <div className="drawer-overlay" onClick={(e) => { if (e.target === e.currentTarget) actions.closeDrawer(); }}>
-        <div className="drawer-panel">{drawer}</div>
+      <div className={`drawer-overlay${drawerModal ? ' modal' : ''}`} onClick={(e) => { if (e.target === e.currentTarget) actions.closeDrawer(); }}>
+        <div className={`drawer-panel${drawerModal ? ' modal' : ''}`} role={drawerModal ? 'dialog' : undefined} aria-modal={drawerModal || undefined}>{drawer}</div>
       </div>
     </div>
   );
@@ -45,7 +45,13 @@ function ToastHost() {
 }
 
 function Shell() {
-  const { nav } = useApp();
+  const { nav, actions } = useApp();
+  // Settings changed in another tab → redraw with them.
+  useEffect(() => {
+    const h = () => actions.rerender();
+    window.addEventListener('supplytrace-settings', h);
+    return () => window.removeEventListener('supplytrace-settings', h);
+  }, [actions]);
   const { user } = useAuth();
   const asked = WORKSPACES[nav.workspace] ? nav.workspace : 'overview';
   // Procurement, Warehouse and Managers have one Overview: the operational flow page.

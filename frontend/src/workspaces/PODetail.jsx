@@ -1,8 +1,8 @@
-import { PRODUCTS, cancelPO, confirmImportedPO, decidePO, findSupplier, lineTotal, money, poSource, poStage, poTotals, prTotal, runPending } from '@shared/data.js';
+import { PRODUCTS, poApprovalText, cancelPO, confirmImportedPO, decidePO, findSupplier, lineTotal, money, poSource, poStage, poTotals, prTotal, runPending } from '@shared/data.js';
 import { useApp } from '../state/AppState.jsx';
 import { useAuth } from '../state/AuthState.jsx';
 import { DetailHead } from '../components/ui.jsx';
-import { ActionDrawer, Card, Fact, Facts, HeadActions, Journey, KeyRows, NextStep } from '../components/DetailKit.jsx';
+import { ActionDrawer, Card, Fact, Facts, HeadActions, Journey, KeyRows, LinkRow, NextStep } from '../components/DetailKit.jsx';
 import { MANAGER, actorLabel, isMyTurn, nextActor } from '../lib/workflow.js';
 import { orderJourney } from '../lib/orderJourney.js';
 
@@ -39,7 +39,7 @@ function poSteps(po, j) {
     : po.status === 'Rejected' ? { label: 'PO rejected', sub: po.approval?.approver || 'Manager', state: 'blocked' }
     : po.status === 'Cancelled' ? { label: 'Cancelled', sub: 'Not sent', state: 'blocked' }
     : po.status === 'Pending Review' ? { label: 'Review import', sub: 'Confirm extracted data', state: 'current' }
-    : { label: 'PO approval', sub: 'Awaiting Manager (over RM15,000)', state: 'current' };
+    : { label: 'PO approval', sub: `Awaiting Manager (POs ${poApprovalText()})`, state: 'current' };
 
   const shipped = closed || idx >= 2 ? { label: 'Shipped', sub: shp ? shp.ref : '—', state: 'done' }
     : idx === 1 ? { label: shp?.tone === 'bad' ? 'Shipment delayed' : 'In transit', sub: shp ? `${shp.status} · ${shp.date}` : '—', state: shp?.tone === 'bad' ? 'blocked' : 'current' }
@@ -104,7 +104,7 @@ const poSummary = po => [
 
 function ApprovePODrawer({ po, user }) {
   return (
-    <ActionDrawer eyebrow="Approve purchase order" title={po.ref} sub={`Over RM15,000 (rule AR-04). Approving issues it to ${po.supplier}.`}
+    <ActionDrawer eyebrow="Approve purchase order" title={po.ref} sub={`POs ${poApprovalText()} need a Manager (rule AR-04). Approving issues it to ${po.supplier}.`}
       confirm="Approve & issue" field={{ label: 'Comment for Procurement', placeholder: 'e.g. Pricing checked against the framework agreement' }}
       onConfirm={comment => decidePO(po, user, { decision: 'Approved', comment })}>
       <KeyRows rows={[...poSummary(po), ['Raised by', po.createdBy || 'Procurement']]} />
@@ -167,7 +167,7 @@ function poTurn(po, user, actions) {
         { label: 'Reject', danger: true, onClick: open(<RejectPODrawer po={po} user={user} />) },
         { label: 'Approve & issue', primary: true, onClick: open(<ApprovePODrawer po={po} user={user} />) },
       ],
-      next: { tone: 'warn', label: 'Your action', body: `Approve or reject — ${money(poTotals(po).grand)} is over the RM15,000 self-approval limit.` },
+      next: { tone: 'warn', label: 'Your action', body: `Approve or reject — POs ${poApprovalText()} need a Manager's approval (${money(poTotals(po).grand)}).` },
     };
     return { next: { tone: 'info', body: <>{waiting} It can't be sent to {po.supplier} until then.</> } };
   }
@@ -239,18 +239,6 @@ function SourceCard({ po }) {
     <Card title="Source & approval" aside={<span className="status bad">Untraced</span>}>
       <p className="prd-empty">{s.detail}. Every PO needs an approved budget request, an imported source document, or an approved emergency exception.</p>
     </Card>
-  );
-}
-
-function LinkRow({ label, rec, refText, status, tone, meta, onOpen, empty }) {
-  if (!rec) return <div className="prd-link empty"><span className="prd-link-label">{label}</span><span className="muted">{empty}</span></div>;
-  return (
-    <button className="prd-link" onClick={onOpen}>
-      <span className="prd-link-label">{label}</span>
-      <span className="prd-link-main"><b>{refText}</b><small>{meta}</small></span>
-      <span className={`status ${tone}`}>{status}</span>
-      <span className="prd-link-go" aria-hidden="true">›</span>
-    </button>
   );
 }
 

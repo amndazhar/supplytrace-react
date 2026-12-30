@@ -144,7 +144,8 @@ const RESOLUTIONS = {
   'Item Not on PO': ['Accept into stock (PO amended)', 'Return to supplier'],
   'Duplicate Invoice': ['Duplicate invoice voided', 'Payment blocked — credit requested'],
 };
-const STAFF = USERS.filter(u => u.status === 'Active' && (u.role === PROCUREMENT || u.role === MANAGER));
+// Live list — Settings › Users can add, change or deactivate people.
+const STAFF = () => USERS.filter(u => u.status === 'Active' && (u.role === PROCUREMENT || u.role === MANAGER));
 
 const exSummary = e => [
   ['Exception', `${e.category} · ${e.severity}`],
@@ -162,7 +163,7 @@ function AssignDrawer({ e, user }) {
       <div className="field-row"><label>Owner *</label>
         <select value={who} onChange={ev => setWho(ev.target.value)}>
           <option value="">Choose who investigates…</option>
-          {STAFF.map(u => <option key={u.name} value={u.name}>{u.name} · {u.role}</option>)}
+          {STAFF().map(u => <option key={u.name} value={u.name}>{u.name} · {u.role}</option>)}
         </select>
       </div>
     </ActionDrawer>

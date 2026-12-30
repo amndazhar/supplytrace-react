@@ -25,7 +25,8 @@ export function openDiscrepancies() {
   return { open, bySeverity };
 }
 export function stockAtRisk() {
-  return PRODUCTS.filter(p => productAvailable(p) <= p.reorderPoint).map(p => {
+  // Inactive (discontinued) products aren't reordered — Settings › Product catalogue.
+  return PRODUCTS.filter(p => p.status !== 'Inactive' && productAvailable(p) <= p.reorderPoint).map(p => {
     const available = productAvailable(p);
     const cover = p.avgDailyDemand > 0 ? available / p.avgDailyDemand : null;
     return { product: p, available, cover };

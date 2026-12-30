@@ -1,3 +1,4 @@
+import { CONFIG } from '@shared/settings.js';
 /* Warehouse model derived from real product locations — ported from the prototype. */
 import { PRODUCTS } from '@shared/data.js';
 
@@ -14,7 +15,8 @@ export function rebuildBins() {
   });
 }
 rebuildBins();
-export const WH_CAPACITY = { 'WH1-A-03': 800, 'WH1-B-02': 500, 'WH1-C-01': 1600, 'WH1-D-04': 300, 'WH1-E-01': 100, 'WH1-QUAR-01': 200 };
+// Bin capacities and the 'nearly full' threshold come from Settings › Warehouse setup.
+export const binCapacity = loc => CONFIG.warehouse.capacity[loc] || 500;
 export const WH_ZONES = [
   { id: 'A', bins: ['WH1-A-03'] }, { id: 'B', bins: ['WH1-B-02'] }, { id: 'C', bins: ['WH1-C-01'] },
   { id: 'D', bins: ['WH1-D-04'] }, { id: 'E', bins: ['WH1-E-01'] }, { id: 'QUAR', bins: ['WH1-QUAR-01'] },
@@ -23,11 +25,11 @@ export const WH_ZONE_LABELS = { A: 'Storage A', B: 'Storage B', C: 'Storage C', 
 export const WH_TONE_HEX = { good: '#27866b', warn: '#a75a12', bad: '#c34b3f' };
 
 export function whBinStats(bin) {
-  const capacity = WH_CAPACITY[bin.loc] || 500;
+  const capacity = binCapacity(bin.loc);
   const used = bin.items.reduce((s, it) => s + it.qty, 0);
   const pct = Math.min(100, (used / capacity) * 100);
   const quarantine = bin.items.some(it => it.quarantined);
-  return { capacity, used, pct, quarantine, tone: quarantine ? 'bad' : pct > 85 ? 'warn' : 'good' };
+  return { capacity, used, pct, quarantine, tone: quarantine ? 'bad' : pct > CONFIG.warehouse.warnPct ? 'warn' : 'good' };
 }
 export function whZoneBin(zoneId) {
   const zone = WH_ZONES.find(z => z.id === zoneId);

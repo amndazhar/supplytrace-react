@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight, ClipboardCheck, Eye, EyeOff, Lock, Mail, Settings2, ShieldCheck, ShoppingCart, Sparkles, Warehouse } from 'lucide-react';
 import { ROLES } from '@shared/data.js';
-import { DEMO_USERS, initials, roleCode } from '../lib/access.js';
+import { demoUsers, initials, roleCode } from '../lib/access.js';
 import { useAuth } from '../state/AuthState.jsx';
 
 // What each role tile says: a short label and what that person does in the app.
@@ -22,14 +22,14 @@ export default function Login() {
 
   const submit = (e) => {
     e.preventDefault();
-    const u = DEMO_USERS.find(x => x.email.toLowerCase() === email.trim().toLowerCase());
+    const u = demoUsers().find(x => x.email.toLowerCase() === email.trim().toLowerCase());
     if (!u) { setError('No active account uses that email. Pick a demo account below.'); return; }
     if (!password) { setError('Enter any password (this is a demo).'); return; }
     signIn(u.name);
   };
 
   // One card per role: the first active user who holds it.
-  const byRole = ROLES.map(r => DEMO_USERS.find(u => u.role === r.name)).filter(Boolean);
+  const byRole = ROLES.map(r => demoUsers().find(u => u.role === r.name)).filter(Boolean);
 
   return (
     <div className="login">

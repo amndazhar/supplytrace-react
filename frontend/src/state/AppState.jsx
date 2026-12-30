@@ -97,6 +97,7 @@ export function AppProvider({ children }) {
 
   const [toasts, setToasts] = useState([]);
   const [drawer, setDrawer] = useState(null);
+  const [drawerModal, setDrawerModal] = useState(false);
 
   useEffect(() => {
     try { sessionStorage.setItem(NAV_STORAGE_KEY, JSON.stringify(captureSnapshot(nav))); } catch (e) {}
@@ -160,14 +161,16 @@ export function AppProvider({ children }) {
         showToast(`Opening ${it.label}...`);
       },
 
-      openDrawer(node) { setDrawer(node); },
+      openDrawer(node) { setDrawerModal(false); setDrawer(node); },
+      // Same content contract as a drawer, shown as a centred dialog (Settings details and forms).
+      openModal(node) { setDrawerModal(true); setDrawer(node); },
       closeDrawer() { setDrawer(null); },
       showToast,
     };
     return a;
   }, [showToast]);
 
-  const value = { nav, actions, toasts, drawer, highlightRef };
+  const value = { nav, actions, toasts, drawer, drawerModal, highlightRef };
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
 
